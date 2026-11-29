@@ -26,9 +26,12 @@ def main():
 
     try:
         while not rl.window_should_close() and not stack.is_empty():
+            # rl.get_screen_width/height is not reliable for all display
+            # configs. Mouse scale should be based on configured size rather
+            # than what raylib reports.
             rl.set_mouse_scale(
-                rl.get_render_width() / rl.get_screen_width(),
-                rl.get_render_height() / rl.get_screen_height()
+                rl.get_render_width() / window_settings.size[0],
+                rl.get_render_height() / window_settings.size[1]
             )
             stack.peek().handle_input()
             # A button can change the active screen before this frame is drawn.
