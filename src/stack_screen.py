@@ -69,17 +69,34 @@ class Button: # Basic reusable button class
     def __init__(self, text, action, x, y, width, height):
         self.text = text
         self.action = action  # This is the lambda function!
+        self.base_x = x
+        self.base_y = y
+        self.base_width = width
+        self.base_height = height
         self.rec = rl.Rectangle(x, y, width, height)
         
     def draw(self):
+        # Scale and re-center button layouts when the window dimensions change.
+        self.update_layout()
         # Draw the button rectangle using Raylib
         rl.draw_rectangle_rec(self.rec, rl.LIGHTGRAY)
         rl.draw_rectangle_lines_ex(self.rec, 2, rl.DARKGRAY)
         
         # Draw the text centered on the button
         rl.draw_text(self.text, int(self.rec.x + 20), int(self.rec.y + 15), 20, rl.BLACK)
+
+    def update_layout(self):
+        scale_x = rl.get_screen_width() / 800
+        scale_y = rl.get_screen_height() / 600
+        width = self.base_width * scale_x
+        height = self.base_height * scale_y
+        x = ((self.base_x + self.base_width / 2) * scale_x) - width / 2
+        y = ((self.base_y + self.base_height / 2) * scale_y) - height / 2
+        self.rec = rl.Rectangle(x, y, width, height)
         
     def is_clicked(self):
+        # Update placement before hit testing so resized screens behave correctly.
+        self.update_layout()
         # Check if the mouse is hovering and the left click is pressed
         mouse_pos = rl.get_mouse_position()
         if rl.check_collision_point_rec(mouse_pos, self.rec):
@@ -230,37 +247,29 @@ class GameOverScreen(Screen):
         rl.draw_text(food_text, 400 - food_width // 2, 220, 24, rl.YELLOW)
         super().render()
 
-class OptionsScreen(Screen):
-    def __init__(self, screen_stack):
-        super().__init__(screen_stack) # Enables inheritence from Screen
-        start_btn = Button("Start Game", lambda: start_game(screen_stack), 300, 200, 200, 50)
-        menu_btn = Button("Return to Menu", lambda: screen_stack.reset_to(TitleScreen(screen_stack)), 300, 275, 200, 50)
-        # will need to improve functionality to return to PauseScreen if selected from there, but this is fine for now.
-        upgrade_btn = Button("Upgrades", lambda: screen_stack.push(UpgradeScreen(screen_stack)), 300, 350, 200, 50)
-        
-        self.buttons = [start_btn, menu_btn]
-
-        width = rl.measure_text(self.message, 40)
-
-        rl.draw_text(
-            self.message,
-            400 - width // 2,
-            140,
-            40,
-            rl.WHITE
-        )
-
-        super().render()
-
 class UpgradeScreen(Screen):
     def __init__(self, screen_stack):
         super().__init__(screen_stack) # Enables inheritence from Screen
-        start_btn = Button("Start Game", lambda: start_game(screen_stack), 300, 200, 200, 50)
-        upgrade_btn = Button("Upgrades", lambda: screen_stack.push(UpgradeScreen(screen_stack)), 300, 275, 200, 50)
-        options_btn = Button("Options", lambda: screen_stack.push(OptionsScreen(screen_stack)), 300, 350, 200, 50)
-        menu_btn = Button("Return to Menu", lambda: screen_stack.reset_to(TitleScreen(screen_stack)), 300, 425, 200, 50)
-         
-        self.buttons = [start_btn, menu_btn, upgrade_btn, options_btn]
+        menu_btn = Button(
+            "Return to Menu",
+            lambda: screen_stack.reset_to(TitleScreen(screen_stack)),
+            300, 500, 200, 50
+        )
+        purchase_btn = Button(
+            "Buy Round Recovery",
+            self._purchase_round_recovery,
+            300, 180, 200, 50
+        )
+        self.buttons = [purchase_btn, menu_btn]
+
+    def _purchase_round_recovery(self):
+        from food import wallet
+        from upgrade_tree import get_upgrade_tree
+
+        recovery = get_upgrade_tree().round_recovery
+        purchased, remaining = recovery.purchase(wallet.food)
+        if purchased:
+            wallet.food = remaining
 
 
     def render(self):
@@ -273,8 +282,30 @@ class UpgradeScreen(Screen):
         
         # 2. Draw title text on top of the background
         rl.draw_text("Upgrades", 280, 100, 30, rl.GREEN)
-        
+
+        from upgrade_tree import get_upgrade_tree
+        from food import wallet
+        recovery = get_upgrade_tree().round_recovery
+        if recovery.is_maxed():
+            status = "Round Recovery: Max level"
+        else:
+            status = (
+                f"Round Recovery: Lv. {recovery.level}/{recovery.max_level} "
+                f"(Cost: {recovery.get_cost()})"
+            )
+        rl.draw_text(status, 220, 250, 20, rl.WHITE)
+        rl.draw_text(
+            f"Round heal: {get_upgrade_tree().round_heal_percent():g}%",
+            220, 280, 20, rl.WHITE
+        )
+        rl.draw_text(f"Food: {wallet.food}", 220, 310, 20, rl.YELLOW)
+
         # 3. Call super().render() to draw the buttons on top of everything else
         super().render()
 
     # Add method for implimenting upgrade tree and buttons here
+
+
+# Import the separately organized Options screen after stack classes are defined.
+# This avoids a circular module dependency while keeping Options available to menus.
+from options import OptionsScreen

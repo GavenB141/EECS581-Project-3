@@ -5,8 +5,11 @@ import pyray as rl
 
 from battle import Attack, Health, Position, Team
 from food import wallet
-from main import BattleGameScreen
+from main import BattleGameScreen, GameScreen
 from stack_screen import Button, PauseScreen, Stack, TitleScreen
+from upgrade_tree import get_upgrade_tree
+from options import window_settings
+from options import OptionsScreen
 
 
 class GameScreenTest(unittest.TestCase):
@@ -94,12 +97,68 @@ class GameScreenTest(unittest.TestCase):
         )
         enemy_health.bugs = 0
 
-        self.game.update()
+        with patch("game_screen.random.randint", return_value=2):
+            self.game.update()
 
         self.assertEqual(self.game.round, 2)
+        self.assertEqual(self.game.enemy_swarm_count, 3)
         self.assertIsNone(self.game.result)
         self.assertIs(self.stack.peek(), self.game)
-        self.assertEqual(self.survivors(), {Team.PLAYER: 75, Team.AI: 100})
+        self.assertEqual(self.survivors(), {Team.PLAYER: 80, Team.AI: 100})
+
+    def test_round_recovery_heals_and_upgrades(self):
+        player_health = next(
+            health for team, health in self.game.world.query(Team, Health)
+            if team.name == Team.PLAYER
+        )
+        player_health.bugs = 40
+
+        recovery = get_upgrade_tree().round_recovery
+        original_level = recovery.level
+        try:
+            recovery.level = 0
+            self.game._heal_player_for_round()
+            self.assertEqual(player_health.bugs, 45)
+
+            recovery.level = 1
+            player_health.bugs = 40
+            self.game._heal_player_for_round()
+            self.assertEqual(player_health.bugs, 47)
+        finally:
+            recovery.level = original_level
+
+    def test_options_slider_changes_window_size(self):
+        original_index = window_settings.index
+        try:
+            window_settings.index = 1
+            options = OptionsScreen(self.stack)
+
+            with patch.object(rl, "set_window_size") as set_window_size:
+                from options import resize_window
+                resize_window(3)
+                set_window_size.assert_called_once_with(1120, 840)
+        finally:
+            window_settings.index = original_index
+
+    def test_buttons_reposition_when_window_is_resized(self):
+        title_button = self.game.buttons[0]
+        title_button.base_x = 300
+        title_button.base_y = 200
+        title_button.base_width = 200
+        title_button.base_height = 50
+
+        title_button.update_layout()
+        original_position = (title_button.rec.x, title_button.rec.y)
+
+        with (
+            patch.object(rl, "get_screen_width", return_value=1280),
+            patch.object(rl, "get_screen_height", return_value=960),
+        ):
+            title_button.update_layout()
+
+        self.assertEqual(original_position, (300.0, 200.0))
+        self.assertGreater(title_button.rec.x, original_position[0])
+        self.assertGreater(title_button.rec.y, original_position[1])
 
     def test_render_shows_health_bars_above_entities(self):
         health_by_team = {

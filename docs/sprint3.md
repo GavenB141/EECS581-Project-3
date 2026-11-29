@@ -26,3 +26,8 @@ this sprint, taking creative liberties is encouraged.
 | Date | Item | Hours |
 | :--- | :--- | ---:  |
 | 11.27.2026 | SwarmBehaviorSystem and code reorganization | 3 |
+
+## Jocelyn Miller
+| Date | Item | Hours |
+| :--- | :--- | ---:  |
+| 11.29.2026 | Round scaling and recovery and Options screen reorganization | 1 |

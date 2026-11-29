@@ -85,7 +85,7 @@ class SwarmRenderSystem(System):
                 ok = (x >= 0) & (x < self.width) & (y >= 0) & (y < self.height)
                 self.canvas[y[ok], x[ok]] = color
 
-    def _step(self, state: SwarmParticles, center: np.ndarray, dt: float):
+    def _step(self, state: "SwarmParticles", center: np.ndarray, dt: float):
         """Moves particles in `state`"""
         state.phase += state.wobble_speed * dt
         wobble = np.stack([np.sin(state.phase), np.cos(state.phase * 1.3)], axis=1) * 3.0

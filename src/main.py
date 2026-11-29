@@ -8,10 +8,16 @@ Purpose: Run the screen stack
 import pyray as rl
 import stack_screen
 from stack_screen import Stack, TitleScreen
+from options import window_settings
+
+from game_screen import GameScreen
+
+BattleGameScreen = GameScreen
 
 def main():
     # Initialize Raylib window
-    rl.init_window(800, 600, "Bug Game")
+    window_width, window_height = window_settings.size
+    rl.init_window(window_width, window_height, "Bug Game")
     rl.set_target_fps(60)
 
     # Instantiate the stack and seed it with the Title Screen
@@ -20,8 +26,10 @@ def main():
 
     try:
         while not rl.window_should_close() and not stack.is_empty():
-            k = rl.get_render_width() / 800
-            rl.set_mouse_scale(k, k)
+            rl.set_mouse_scale(
+                rl.get_render_width() / rl.get_screen_width(),
+                rl.get_render_height() / rl.get_screen_height()
+            )
             stack.peek().handle_input()
             # A button can change the active screen before this frame is drawn.
             current_screen = stack.peek()

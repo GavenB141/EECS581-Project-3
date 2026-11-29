@@ -8,6 +8,8 @@ Created: 10.27.2026
 Revised: never
 '''
 
+import random
+
 import pyray as rl
 from stack_screen import Stack, Screen, Button, GameOverScreen, PauseScreen
 from world import World
@@ -16,6 +18,7 @@ from swarm_renderer import SwarmRenderSystem
 from common import Position, Velocity, MovementSystem
 from battle import BattleSystem, Attack, Team, FoodDrop, Health
 from food import Food, FoodSystem, wallet
+from upgrade_tree import get_upgrade_tree
 
 class GameScreen(Screen):
     def __init__(self, screen_stack):
@@ -39,6 +42,8 @@ class GameScreen(Screen):
 
         # Build world
         self.round = 1
+        self.enemy_swarm_count = 1
+        self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
         self.food_starting_balance = wallet.food
         self.world = World()
@@ -95,6 +100,29 @@ class GameScreen(Screen):
             SwarmBehaviorType.CHASE
         )
 
+    def _start_next_round(self):
+        """Add 1-2 enemy swarms and place the new wave around the arena."""
+        additional_enemies = random.randint(1, 2)
+        self.enemy_swarm_count += additional_enemies
+        self._heal_player_for_round()
+        center_y = self.arena.y + self.arena.height / 2
+
+        for index in range(additional_enemies):
+            offset_index = index - (additional_enemies - 1) / 2
+            y = center_y + offset_index * 90
+            top = self.arena.y + 80
+            bottom = self.arena.y + self.arena.height - 28
+            y = min(bottom, max(top, y))
+            self._spawn_enemy(y)
+
+    def _heal_player_for_round(self):
+        heal_percent = get_upgrade_tree().round_heal_percent()
+        self.round_heal_percent = heal_percent
+        for team, health in self.world.query(Team, Health):
+            if team.name == Team.PLAYER:
+                heal_amount = int(round(health.max_hp * heal_percent / 100))
+                health.bugs = min(health.max_hp, health.bugs + heal_amount)
+
     def handle_input(self):
         # Screen-level inputs (in-game controls are handled in ECS)
         super().handle_input()
@@ -115,7 +143,7 @@ class GameScreen(Screen):
             self._end("Game over")
         elif Team.AI not in teams:
             self.round += 1
-            self._spawn_enemy(self.arena.y + self.arena.height / 2)
+            self._start_next_round()
 
     def _end(self, message):
         self.result = message
@@ -130,6 +158,9 @@ class GameScreen(Screen):
                 food_collected
             )
         )
+
+    def _end_round(self, message):
+        self._end(message)
 
     def render(self):
         rl.draw_rectangle_gradient_v(
