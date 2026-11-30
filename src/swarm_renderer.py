@@ -1,9 +1,9 @@
 '''
 Name: swarm_renderer.py
 Description: Module for drawing large swarms of bugs.
-Author: Gaven Behrends
+Author: Gaven Behrends, Cooper Fish
 Created: 11.22.2026
-Revised: Never
+Revised: 11.30.2026
 '''
 
 import numpy as np
@@ -15,24 +15,12 @@ from battle import Health
 # Example bug type -> color mappings for now,
 # can be changed as game design updates
 BUG_TYPES = {
-    "biter": (255, 120, 120, 255),
-    "spitter": (60, 180, 80, 255),
-    "buzzer": (200, 240, 255, 255)
+    "biter": (235, 235, 235, 255),
+    "burner": (255, 140, 0, 255),
+    "chiller": (120, 200, 255, 255),
+    "spitter": (60, 180, 80, 255)
 }
 TYPE_INDEX = {name: i for i, name in enumerate(BUG_TYPES)}
-
-
-def fudge_counts(health: Health):
-    """
-    Since swarm counts by type aren't mechanically implemented yet,
-    this function fudges them from the general count for testing
-    the swarm renderer.
-    """
-    n = max(0, int(health.bugs))
-    biters = int(n * 0.6)
-    spitters = int(n * 0.25)
-    return {"biter": biters, "spitter": spitters, "buzzer": n - biters - spitters}
-
 
 class SwarmRenderSystem(System):
     """Draws a particle layer for representing bugs."""
@@ -50,7 +38,7 @@ class SwarmRenderSystem(System):
         for entity, position, health in world.query(Entity, Position, Health):
             particles = world.get(entity, SwarmParticles)
             center = np.array([position.x, position.y], dtype=float)
-            counts = fudge_counts(health)
+            counts = health.counts
             if particles is None:
                 particles = SwarmParticles(counts, center, self.rng)
                 world.add(entity, particles)

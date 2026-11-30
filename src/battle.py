@@ -3,11 +3,12 @@ Name: battle.py
 Description: Battle system
 Author: Cooper Fish
 Created: 11.10.2026
-Updated: 11.20.2026
-latest update: added to health, attack, and battlesystem classes
+Updated: 11.30.2026
+latest update: Reworked health, attack, and battlesystem classes as well as added choose_attack_type
 '''
 
 import math
+import random
 from world import Entity, System
 from common import Position
 
@@ -15,10 +16,28 @@ NORMAL = "normal"
 FIRE, ICE, POISON = "fire", "ice", "poison"
 ON_FIRE, FREEZING, POISONED = "on_fire", "freezing", "poisoned"
 
-TICK_TIME = 1.0
+TICK_TIME = 5.0
 FIRE_DOT = 5
 POISON_DOT = 3
 FREEZE_SLOW = 0.5
+
+DEFAULT_MIX = {"biter": 50, "burner": 20, "chiller": 20, "spitter": 10}
+
+BUG_ATTACK = {
+    "biter": NORMAL,
+    "burner": FIRE,
+    "chiller": ICE,
+    "spitter": POISON,
+}
+
+SAFE_AGAINST = {
+    NORMAL: (NORMAL, FIRE, ICE, POISON),
+    ON_FIRE: (NORMAL, FIRE),
+    FREEZING: (NORMAL, ICE),
+    POISONED: (NORMAL, FIRE, ICE),
+}
+
+CURE = {FREEZING: FIRE, ON_FIRE: ICE}
 
 class Team:
     PLAYER = "player"
@@ -27,13 +46,34 @@ class Team:
     def __init__(self, name):
         self.name = name
 
+def split_bugs(total, weights):
+    weight_sum = sum(weights.values())
+    exact = {kind: total * w / weight_sum for kind, w in weights.items()}
+    counts = {kind: int(x) for kind, x in exact.items()}
+    missing = total - sum(counts.values())
+    by_remainder = sorted(exact, key=lambda k: exact[k] - counts[k], reverse=True)
+    for kind in by_remainder[:missing]:
+        counts[kind] += 1
+    return counts
+
 class Health:
-    def __init__(self, bugs=100):
+    def __init__(self, bugs=100, mix=None):
         self.max_bugs = bugs
-        self.bugs = bugs
+        self.mix = dict(mix or DEFAULT_MIX)
+        self.counts = split_bugs(bugs, self.mix)
         self.state = NORMAL
         self.tick_timer = 0.0
         self.dot_damage = 0
+
+    @property
+    def bugs(self):
+        return sum(self.counts.values())
+
+    @bugs.setter
+    def bugs(self, value):
+        value = max(0, int(value))
+        weights = self.counts if self.bugs > 0 else self.mix
+        self.counts = split_bugs(value, weights)
 
     @property
     def max_hp(self):
@@ -52,12 +92,26 @@ class Health:
         self.bugs = value
 
 class Attack:
-    def __init__(self, damage=10, type=NORMAL, attack_range=70, cooldown=0.5):
+    def __init__(self, damage=10, type=NORMAL, attack_range=70, cooldown=0.5,
+                 smart=True):
         self.damage = damage
         self.type = type
         self.range = attack_range
         self.cooldown = cooldown
         self.timer = 0.0
+        self.smart = smart
+
+def choose_attack_type(attacker, target, smart):
+    kinds = [kind for kind, n in attacker.counts.items() if n > 0]
+    if smart:
+        cure = CURE.get(attacker.state)
+        if cure in [BUG_ATTACK[k] for k in kinds]:
+            return cure
+        kinds = [k for k in kinds if BUG_ATTACK[k] in SAFE_AGAINST[target.state]]
+        if not kinds:
+            return NORMAL
+    weights = [attacker.counts[k] for k in kinds]
+    return BUG_ATTACK[random.choices(kinds, weights)[0]]
 
 class FoodDrop:
     """Put on enemies: how much food the player earns when they die."""
@@ -85,6 +139,9 @@ class BattleSystem(System):
             for o_pos, o_team, o_hp in world.query(Position, Team, Health):
                 if o_team.name != team.name and o_hp.bugs > 0:
                     if math.hypot(o_pos.x - pos.x, o_pos.y - pos.y) <= atk.range:
+                        atk.type = choose_attack_type(hp, o_hp, atk.smart)
+                        if CURE.get(hp.state) == atk.type:
+                            hp.state = NORMAL
                         self._hit(o_hp, atk)
                         atk.timer = atk.cooldown
                         break

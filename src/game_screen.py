@@ -16,7 +16,7 @@ from world import World
 from swarm_behavior import Movement, SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_renderer import SwarmRenderSystem
 from common import Position, Velocity, MovementSystem
-from battle import BattleSystem, Attack, Team, FoodDrop, Health
+from battle import BattleSystem, Attack, Team, FoodDrop, Health, NORMAL
 from food import Food, FoodSystem, wallet
 from upgrade_tree import get_upgrade_tree
 
@@ -122,6 +122,7 @@ class GameScreen(Screen):
             if team.name == Team.PLAYER:
                 heal_amount = int(round(health.max_hp * heal_percent / 100))
                 health.bugs = min(health.max_hp, health.bugs + heal_amount)
+                health.state = NORMAL
 
     def handle_input(self):
         # Screen-level inputs (in-game controls are handled in ECS)
@@ -244,4 +245,9 @@ class GameScreen(Screen):
                 255,
             )
             rl.draw_rectangle_rec(health_bar, health_color)
+            if health.state != NORMAL:
+                rl.draw_text(
+                    health.state,
+                    int(position.x - 18), int(position.y - 42), 14, rl.WHITE,
+                )
         super().render()
