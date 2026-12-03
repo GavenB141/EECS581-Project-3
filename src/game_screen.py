@@ -225,7 +225,7 @@ class GameScreen(Screen):
             rl.WHITE
         )
         super().render()
-a
+
 class ArenaSystem(System):
     GRID = 64
 
