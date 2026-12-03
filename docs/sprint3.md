@@ -27,6 +27,7 @@ this sprint, taking creative liberties is encouraged.
 | :--- | :--- | ---:  |
 | 11.27.2026 | SwarmBehaviorSystem and code reorganization | 3 |
 | 12.2.2026 | IDLE swarm behavior | 0.5 |
+| 12.3.2026 | Expand arena | 1 |
 
 ## Jocelyn Miller
 | Date | Item | Hours |
