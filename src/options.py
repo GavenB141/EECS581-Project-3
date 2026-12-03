@@ -1,5 +1,6 @@
 import pyray as rl
 from stack_screen import Button, Screen, TitleScreen
+from difficulty import difficulty_settings
 
 # Window presets keep the game layout predictable instead of allowing arbitrary sizes.
 WINDOW_SIZES = (
@@ -58,13 +59,37 @@ class OptionsScreen(Screen):
         menu_btn = Button(
             "Return to Menu",
             lambda: screen_stack.reset_to(TitleScreen(screen_stack)),
-            center_x,
-            screen_height - 100,
+            290,
+            500,
             220,
-            50,
+            50, 
         )
-        self.buttons = [menu_btn]
+        easy_btn = Button(
+            "Easy",
+            lambda: difficulty_settings.set_mode("Easy"),
+            170,400,140,45
+        )
 
+        normal_btn = Button(
+            "Normal",
+            lambda: difficulty_settings.set_mode("Normal"),
+            330,400,140,45
+        )
+
+        hard_btn = Button(
+            "Hard",
+            lambda: difficulty_settings.set_mode("Hard"),
+            490,400,140,45
+        ) 
+    
+
+        self.buttons = [
+            menu_btn,
+            easy_btn,
+            normal_btn,
+            hard_btn
+        ]
+        
         # Track whether the player is dragging the custom window-size slider.
         self.dragging_slider = False
         self.slider_rect = None
@@ -137,5 +162,14 @@ class OptionsScreen(Screen):
         knob_x = slider_x + fraction * slider_width
         rl.draw_circle(int(knob_x), int(slider_y + 12), 14, rl.WHITE)
         rl.draw_circle_lines(int(knob_x), int(slider_y + 12), 14, rl.DARKGREEN)
-
+        # display the currently selected difficulty
+        difficulty_text = f"Difficulty = {difficulty_settings.mode}" 
+        text_width = rl.measure_text(difficulty_text, 20)   
+        rl.draw_text(
+            difficulty_text,
+            (screen_width - text_width) // 2,
+            int(screen_height * 0.59),
+            20,
+            rl.WHITE
+        )
         super().render()

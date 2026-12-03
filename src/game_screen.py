@@ -3,10 +3,10 @@ Name: game_screen.py
 Description: Main gameplay loop. The GameScreen class in this file is a
     consolidation of the earlier GameScreen (written by Jocelyn Miller)
     and BattleGameScreen (written by Cooper Fish)
-Author: Gaven Behrends
+Authors: Gaven Behrends, Sakthi
 Created: 10.27.2026
-Revised: 12.2.2025
-Last update: Spawn two player swarms to demonstrate merge behavior
+Revised: 12.3.2025
+Last update: display difficulty during gameplay
 '''
 
 import random
@@ -29,7 +29,8 @@ from stack_screen import Button, GameOverScreen, PauseScreen, Screen
 from swarm_behavior import Movement, SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_renderer import SwarmRenderSystem
 from upgrade_tree import get_upgrade_tree
-from world import System, World
+from world import System , World
+from difficulty import difficulty_settings
 
 
 class GameScreen(Screen):
@@ -214,9 +215,17 @@ class GameScreen(Screen):
             16, 86, 20, rl.YELLOW,
         )
 
+         # Display the selected difficulty during gameplay.
+        difficulty_text = f"Difficulty: {difficulty_settings.mode}"
+        rl.draw_text(
+            difficulty_text,
+            rl.get_screen_width() - rl.measure_text(difficulty_text, 20) - 16,
+            60,
+            20,
+            rl.WHITE
+        )
         super().render()
-
-
+a
 class ArenaSystem(System):
     GRID = 64
 

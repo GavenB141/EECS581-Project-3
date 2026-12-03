@@ -11,7 +11,7 @@ import math
 import random
 from world import Entity, System
 from common import Position
-
+from difficulty import difficulty_settings
 NORMAL = "normal"
 FIRE, ICE, POISON = "fire", "ice", "poison"
 ON_FIRE, FREEZING, POISONED = "on_fire", "freezing", "poisoned"
@@ -142,7 +142,9 @@ class BattleSystem(System):
                         atk.type = choose_attack_type(hp, o_hp, atk.smart)
                         if CURE.get(hp.state) == atk.type:
                             hp.state = NORMAL
-                        self._hit(o_hp, atk)
+                        # difficulty only modifies damage inflicted by enemies
+                        is_enemy = team.name == Team.AI
+                        self._hit(o_hp,atk,is_enemy) 
                         atk.timer = atk.cooldown
                         break
 
@@ -156,26 +158,39 @@ class BattleSystem(System):
         for e in dead:
             world.delete_entity(Entity(e))
 
-    def _hit(self, hp, atk):
+    def _hit(self, hp, atk, is_enemy=False): 
+        # preserve the original attack values
+        damage = atk.damage
+        fire_dot = FIRE_DOT
+        poison_dot = POISON_DOT
+
+        # scale enemy damage based on the selected difficulty
+        if is_enemy:
+            damage = difficulty_settings.scale_damage(damage)
+            fire_dot = difficulty_settings.scale_damage(fire_dot)
+            poison_dot = difficulty_settings.scale_damage(poison_dot)
+
+        # poison applies damage over time
         if atk.type == POISON:
-            self._apply(hp, POISONED, POISON_DOT)
+            self._apply(hp, POISONED, poison_dot)
             return
-        hp.bugs = max(0, hp.bugs - atk.damage)
+
+        # apply direct attack damage
+        hp.bugs = max(0, hp.bugs - damage)
+
         if hp.state == POISONED:
             return
+
+        # apply fire effects or remove freezing
         if atk.type == FIRE:
             if hp.state == FREEZING:
                 hp.state = NORMAL
             else:
-                self._apply(hp, ON_FIRE, FIRE_DOT)
+                self._apply(hp, ON_FIRE, fire_dot)
+
+        # apply freezing effects or remove fire
         elif atk.type == ICE:
             if hp.state == ON_FIRE:
                 hp.state = NORMAL
             else:
-                self._apply(hp, FREEZING, 0)
-
-    def _apply(self, hp, state, dot):
-        if hp.state != state:
-            hp.tick_timer = TICK_TIME
-        hp.state = state
-        hp.dot_damage = dot
+                self._apply(hp, FREEZING, 0) 
