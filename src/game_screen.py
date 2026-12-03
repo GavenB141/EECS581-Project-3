@@ -5,7 +5,8 @@ Description: Main gameplay loop. The GameScreen class in this file is a
     and BattleGameScreen (written by Cooper Fish)
 Author: Gaven Behrends
 Created: 10.27.2026
-Revised: never
+Revised: 12.2.2025
+Last update: Spawn two player swarms to demonstrate merge behavior
 '''
 
 import random
@@ -67,10 +68,17 @@ class GameScreen(Screen):
         center_y = self.arena.y + self.arena.height / 2
         self._spawn_swarm(
             self.arena.x + self.arena.width / 4,
-            center_y,
+            self.arena.y + 10,
             Team.PLAYER,
             200,
             behavior = SwarmBehaviorType.KEYBOARD_CONTROL
+        )
+        # Spawn an idle player swarm
+        self._spawn_swarm(
+            self.arena.x + self.arena.width / 4,
+            self.arena.y + self.arena.height - 10,
+            Team.PLAYER,
+            200
         )
         self._spawn_enemy(center_y)
 

@@ -3,7 +3,8 @@ Name: swarm_renderer.py
 Description: Module for drawing large swarms of bugs.
 Author: Gaven Behrends, Cooper Fish
 Created: 11.22.2026
-Revised: 11.30.2026
+Revised: 12.2.2026
+Last update: Preserve bug kinds when rebuilding swarm particles
 '''
 
 import numpy as np
@@ -42,7 +43,7 @@ class SwarmRenderSystem(System):
             if particles is None:
                 particles = SwarmParticles(counts, center, self.rng)
                 world.add(entity, particles)
-            elif sum(counts.values()) != len(particles.pos):
+            elif sum(counts.values()) != len(particles.home):
                 particles.rebuild(counts, center, self.rng)
             self._step(particles, center, dt)
 
@@ -88,15 +89,26 @@ class SwarmRenderSystem(System):
 class SwarmParticles:
     def __init__(self, counts: dict[str, int], center: np.ndarray, rng: np.random.Generator):
         self.pos = np.empty((0, 2))
+        self.kind = np.empty(0, dtype=int)
         self.rebuild(counts, center, rng)
         
     def rebuild(self, counts: dict[str, int], center: np.ndarray, rng: np.random.Generator):
-        n = sum(counts.values())
-        # Enumerate bug types
-        self.kind = np.repeat(
-            [TYPE_INDEX[name] for name in counts],
-            [counts[name] for name in counts]
-        )
+        # Find out which bugs were already in the swarm and which are new arrivals
+        keep = []
+        fresh = []
+        for name, n in counts.items():
+            t = TYPE_INDEX[name]
+            have = np.flatnonzero(self.kind == t)[:n]
+            keep.append(have)
+            fresh += [t] * (n - len(have))
+        keep = np.concatenate(keep) if keep else np.empty(0, dtype=int)
+        fresh = np.array(fresh, dtype=int)
+        self.kind = np.concatenate([self.kind[keep], fresh])
+        self.pos = np.concatenate([
+            self.pos[keep],
+            np.repeat(center[None, :], len(fresh), axis=0)     
+        ])
+        n = len(self.kind)
         # Base offsets of each bug from center
         self.home = make_homes(n, swarm_radius(n), rng)
         # Point of each bug in wobble cycle
@@ -104,14 +116,7 @@ class SwarmParticles:
         # How fast each bug wobbles
         self.wobble_speed = rng.uniform(6.0, 12.0, n)
         # How fast each bug moves
-        self.move_speed = rng.uniform(160.0, 220.0, n)
-        # Preserve immediate positions of surviving bugs
-        old = self.pos[:n]
-        # Spawn in new bugs at the center
-        fresh = np.repeat(center[None, :], n - len(old), axis=0)
-        # Actual positions of bugs
-        self.pos = np.concatenate([old, fresh])
-        
+        self.move_speed = rng.uniform(160.0, 220.0, n)        
 
 def make_homes(n: int, radius: float, rng: np.random.Generator) -> np.ndarray:
     """Generate n random coordinates within the radius"""
