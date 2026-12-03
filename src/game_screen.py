@@ -12,14 +12,25 @@ Last update: Spawn two player swarms to demonstrate merge behavior
 import random
 
 import pyray as rl
-from stack_screen import Stack, Screen, Button, GameOverScreen, PauseScreen
-from world import World
+
+from battle import NORMAL, Attack, BattleSystem, FoodDrop, Health, Team
+from common import (
+    Camera,
+    CameraFinishSystem,
+    CameraFollow,
+    CameraSetupSystem,
+    MovementSystem,
+    Position,
+    Velocity,
+    view_rect,
+)
+from food import FoodSystem, wallet
+from stack_screen import Button, GameOverScreen, PauseScreen, Screen
 from swarm_behavior import Movement, SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_renderer import SwarmRenderSystem
-from common import Position, Velocity, MovementSystem, Camera, CameraFollow, CameraSetupSystem, CameraFinishSystem
-from battle import BattleSystem, Attack, Team, FoodDrop, Health, NORMAL
-from food import Food, FoodSystem, wallet
 from upgrade_tree import get_upgrade_tree
+from world import System, World
+
 
 class GameScreen(Screen):
     def __init__(self, screen_stack):
@@ -37,9 +48,7 @@ class GameScreen(Screen):
 
     def _build_world(self):
         # Set bounds of the arena
-        self.arena = rl.Rectangle(
-            32, 152, rl.get_screen_width() - 64, rl.get_screen_height() - 184
-        )
+        self.arena = rl.Rectangle(0, 0, 3000, 2000)
 
         # Build world
         self.round = 1
@@ -48,31 +57,39 @@ class GameScreen(Screen):
         self.result = None
         self.food_starting_balance = wallet.food
         self.world = World()
+
+        bounds = (
+            self.arena.x + 24,
+            self.arena.y + 24,
+            self.arena.x + self.arena.width - 24,
+            self.arena.y + self.arena.height - 24
+        )
+        
+        self.world.register_system(CameraSetupSystem())
+        self.world.register_system(ArenaSystem(self.arena))
         # SwarmBehaviorSystem determines how the swarms are going to move
         self.world.register_system(SwarmBehaviorSystem())
         # Move everything next so battle/food logic uses updated positions
-        move_system = MovementSystem((
-            self.arena.x + 24,
-            self.arena.y + 80,
-            self.arena.x + self.arena.width - 24,
-            self.arena.y + self.arena.height - 28
-        ))
-        self.world.register_system(move_system)
+        self.world.register_system(MovementSystem(bounds))
         self.world.register_system(BattleSystem(wallet))
-        self.world.register_system(FoodSystem(wallet, move_system.bounds))
+        self.world.register_system(FoodSystem(wallet, bounds))
         # Finally draw the swarms
         self.world.register_system(SwarmRenderSystem(rl.get_screen_width(),
                                                      rl.get_screen_height()))
+        self.world.register_system(CameraFinishSystem())
 
+        camera_e = self.world.create_entity()
+        self.world.add(camera_e, Camera())
         # Spawn initial bugs
         center_y = self.arena.y + self.arena.height / 2
-        self._spawn_swarm(
+        main_swarm = self._spawn_swarm(
             self.arena.x + self.arena.width / 4,
             self.arena.y + 10,
             Team.PLAYER,
             200,
             behavior = SwarmBehaviorType.KEYBOARD_CONTROL
         )
+        self.world.add(main_swarm, CameraFollow())
         # Spawn an idle player swarm
         self._spawn_swarm(
             self.arena.x + self.arena.width / 4,
@@ -95,6 +112,7 @@ class GameScreen(Screen):
         # Only enemies give food when they die
         if team == Team.AI:
             self.world.add(entity, FoodDrop(5))
+        return entity
         
     def _spawn_enemy(self, y):
         # Give the AI a harder hit but a shorter reach so moving matters.
@@ -128,7 +146,7 @@ class GameScreen(Screen):
         self.round_heal_percent = heal_percent
         for team, health in self.world.query(Team, Health):
             if team.name == Team.PLAYER:
-                heal_amount = int(round(health.max_hp * heal_percent / 100))
+                heal_amount = round(health.max_hp * heal_percent / 100)
                 health.bugs = min(health.max_hp, health.bugs + heal_amount)
                 health.state = NORMAL
 
@@ -136,10 +154,10 @@ class GameScreen(Screen):
         # Screen-level inputs (in-game controls are handled in ECS)
         super().handle_input()
         if self.result is not None:
-            if rl.is_key_pressed(rl.KEY_R):
+            if rl.is_key_pressed(rl.KeyboardKey.KEY_R):
                 self._build_world() # Reset
             return
-        if rl.is_key_pressed(rl.KEY_E):
+        if rl.is_key_pressed(rl.KeyboardKey.KEY_E):
             self.screen_stack.push(PauseScreen(self.screen_stack))
 
     def update(self):
@@ -172,90 +190,52 @@ class GameScreen(Screen):
         self._end(message)
 
     def render(self):
-        rl.draw_rectangle_gradient_v(
-            0, 0,
-            rl.get_screen_width(),
-            rl.get_screen_height(),
-            rl.DARKGREEN,
-            rl.BROWN
-        )
+        rl.clear_background(rl.BLACK)
+        # rl.draw_rectangle_gradient_v(
+        #     0, 0,
+        #     rl.get_screen_width(),
+        #     rl.get_screen_height(),
+        #     rl.DARKGREEN,
+        #     rl.BROWN
+        # )
 
-        rl.draw_text("Bug Game", 280, 100, 30, rl.GREEN)
-
-        rl.draw_rectangle_rec(self.arena, rl.DARKGRAY)
-        rl.draw_rectangle_lines_ex(
-            self.arena, 2, rl.LIGHTGRAY
-        )
+        self.world.render()
 
         rl.draw_text(
             "Move with WASD or arrows. Stay just out of the AI's reach.",
-            int(self.arena.x + 16), int(self.arena.y + 14), 18, rl.WHITE,
+            16, 24, 18, rl.WHITE,
         )
         rl.draw_text(
             f"Round: {self.round}",
-            int(self.arena.x + 16), int(self.arena.y + 40), 20, rl.YELLOW,
+            16, 60, 20, rl.YELLOW,
         )
         rl.draw_text(
             f"Food: {wallet.food}",
-            int(self.arena.x + 16), int(self.arena.y + 66), 20, rl.YELLOW,
+            16, 86, 20, rl.YELLOW,
         )
 
-        # Draw food pickups first so swarms appear on top of them.
-        for position, _food in self.world.query(Position, Food):
-            rl.draw_circle(int(position.x), int(position.y), 7, rl.GREEN)
-
-        # World.render was added recently, and so far SwarmRenderSystem
-        # is the only system which uses it, so swarm particles are drawn
-        # here. Other rendering logic may be moved into Systems later.
-        self.world.render()
-
-        for position, team, health, attack in self.world.query(
-            Position, Team, Health, Attack
-        ):
-            is_player = team.name == Team.PLAYER
-            color = rl.SKYBLUE if is_player else rl.ORANGE
-            range_color = (
-                rl.Color(100, 180, 240, 150)
-                if is_player
-                else rl.Color(255, 170, 80, 150)
-            )
-            rl.draw_circle_lines(
-                int(position.x),
-                int(position.y),
-                attack.range,
-                range_color,
-            )
-
-            health_ratio = (
-                max(0.0, min(1.0, health.bugs / health.max_bugs))
-                if health.max_bugs > 0
-                else 0.0
-            )
-            bar_width = 36
-            bar_height = 5
-            bar = rl.Rectangle(
-                position.x - bar_width / 2,
-                position.y - 25,
-                bar_width,
-                bar_height,
-            )
-            rl.draw_rectangle_rec(bar, rl.DARKGRAY)
-            health_bar = rl.Rectangle(
-                bar.x,
-                bar.y,
-                bar_width * health_ratio,
-                bar_height,
-            )
-            health_color = rl.Color(
-                round(255 * (1 - health_ratio)),
-                round(255 * health_ratio),
-                0,
-                255,
-            )
-            rl.draw_rectangle_rec(health_bar, health_color)
-            if health.state != NORMAL:
-                rl.draw_text(
-                    health.state,
-                    int(position.x - 18), int(position.y - 42), 14, rl.WHITE,
-                )
         super().render()
+
+
+class ArenaSystem(System):
+    GRID = 64
+
+    def __init__(self, bounds: rl.Rectangle):
+        self.bounds = bounds
+
+    def draw(self, world):
+        r = self.bounds
+        v = view_rect(world)
+        rl.draw_rectangle_rec(r, rl.DARKGRAY)
+        # Draw grid
+        left, right = max(v.x, r.x), min(v.x + v.width, r.x + r.width)
+        top, bottom = max(v.y, r.y), min(v.y + v.height, r.y + r.height)
+        x = left - (left - r.x) % self.GRID
+        while x <= right:
+            rl.draw_line(int(x), int(top), int(x), int(bottom), rl.LIGHTGRAY)
+            x += self.GRID
+        y = top - (top - r.y) % self.GRID
+        while y <= bottom:
+            rl.draw_line(int(left), int(y), int(right), int(y), rl.LIGHTGRAY)
+            y += self.GRID
+        rl.draw_rectangle_lines_ex(r, 4, rl.WHITE)

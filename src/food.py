@@ -2,11 +2,13 @@
 Author: Max Toney
 KUID: 3127420
 Class Name: Wallet, Food, FoodDrop, FoodSystem
-Last Modified: 11.19.26
+Last Modified: 12.3.26
 Purpose: Runs the functionaility of the food system, including gaining/dropping and storing food.
+Last update: Move food drawing into FoodSystem from GameScreen
 '''
 import math
 import random
+import pyray as rl
 from common import Position
 from battle import Team
 from world import Entity, System
@@ -69,5 +71,9 @@ class FoodSystem(System):
             self.timer = self.spawn_interval
             l, t, r, b = self.bounds
             spawn_food(world, random.uniform(l, r), random.uniform(t, b))
+
+    def draw(self, world):
+        for position, _food in world.query(Position, Food):
+            rl.draw_circle(int(position.x), int(position.y), 7, rl.GREEN)
 
 wallet = Wallet()

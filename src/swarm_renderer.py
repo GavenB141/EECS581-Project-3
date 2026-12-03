@@ -3,15 +3,16 @@ Name: swarm_renderer.py
 Description: Module for drawing large swarms of bugs.
 Author: Gaven Behrends, Cooper Fish
 Created: 11.22.2026
-Revised: 12.2.2026
-Last update: Preserve bug kinds when rebuilding swarm particles
+Revised: 12.3.2026
+Last update: Adapt to camera system
 '''
 
 import numpy as np
 import pyray as rl
+
+from battle import NORMAL, Attack, Health, Team
+from common import Position, view_rect
 from world import Entity, System, World
-from common import Position
-from battle import Health
 
 # Example bug type -> color mappings for now,
 # can be changed as game design updates
@@ -40,7 +41,7 @@ class SwarmRenderSystem(System):
             particles = world.get(entity, SwarmParticles)
             center = np.array([position.x, position.y], dtype=float)
             counts = health.counts
-            if particles is None:
+            if not isinstance(particles, SwarmParticles):
                 particles = SwarmParticles(counts, center, self.rng)
                 world.add(entity, particles)
             elif sum(counts.values()) != len(particles.home):
@@ -49,10 +50,13 @@ class SwarmRenderSystem(System):
 
     def draw(self, world: World):
         """System.draw implementation"""
+        view = view_rect(world)
+        origin = np.floor([view.x, view.y])
         self.canvas[...] = 0
         for (particles,) in world.query(SwarmParticles):
             for name, color in BUG_TYPES.items():
-                self._paint(particles.pos[particles.kind == TYPE_INDEX[name]], color)
+                mask = particles.kind == TYPE_INDEX[name]
+                self._paint(particles.pos[mask] - origin, color)
         # Lazily load particle buffer to GPU
         if self.texture is None:
             image = rl.Image(
@@ -61,7 +65,8 @@ class SwarmRenderSystem(System):
             )
             self.texture = rl.load_texture_from_image(image)
         rl.update_texture(self.texture, self._pixels)
-        rl.draw_texture(self.texture, 0, 0, rl.WHITE)
+        rl.draw_texture(self.texture, int(origin[0]), int(origin[1]), rl.WHITE)
+        draw_swarm_hud(world)
         
     def _paint(self, pos: np.ndarray, color, size: int = 3):
         """Draws particles at positions in `pos`"""
@@ -126,7 +131,57 @@ def make_homes(n: int, radius: float, rng: np.random.Generator) -> np.ndarray:
     # Convert to Euclidian
     return np.stack([np.cos(angle) * dist, np.sin(angle) * dist], axis=1)
 
-
 def swarm_radius(n: int) -> float:
     """Decide swarm radius based on size"""
     return 4.0 + 2.5 * np.sqrt(n)
+
+def draw_swarm_hud(world: World):
+    for position, team, health, attack in world.query(
+        Position, Team, Health, Attack
+    ):
+        is_player = team.name == Team.PLAYER
+        color = rl.SKYBLUE if is_player else rl.ORANGE
+        range_color = (
+            rl.Color(100, 180, 240, 150)
+            if is_player
+            else rl.Color(255, 170, 80, 150)
+        )
+        rl.draw_circle_lines(
+            int(position.x),
+            int(position.y),
+            attack.range,
+            range_color,
+        )
+
+        health_ratio = (
+            max(0.0, min(1.0, health.bugs / health.max_bugs))
+            if health.max_bugs > 0
+            else 0.0
+        )
+        bar_width = 36
+        bar_height = 5
+        bar = rl.Rectangle(
+            position.x - bar_width / 2,
+            position.y - 25,
+            bar_width,
+            bar_height,
+        )
+        rl.draw_rectangle_rec(bar, rl.DARKGRAY)
+        health_bar = rl.Rectangle(
+            bar.x,
+            bar.y,
+            bar_width * health_ratio,
+            bar_height,
+        )
+        health_color = rl.Color(
+            round(255 * (1 - health_ratio)),
+            round(255 * health_ratio),
+            0,
+            255,
+        )
+        rl.draw_rectangle_rec(health_bar, health_color)
+        if health.state != NORMAL:
+            rl.draw_text(
+                health.state,
+                int(position.x - 18), int(position.y - 42), 14, rl.WHITE,
+            )
