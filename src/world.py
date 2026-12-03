@@ -26,7 +26,6 @@ class System(ABC):
     The run method defines the behavior of the system, and should use the
     world.query method to find the entities the system concerns.
     """
-    @abstractmethod
     def run(self, world: World, dt: float):
         pass
 

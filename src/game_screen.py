@@ -16,7 +16,7 @@ from stack_screen import Stack, Screen, Button, GameOverScreen, PauseScreen
 from world import World
 from swarm_behavior import Movement, SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_renderer import SwarmRenderSystem
-from common import Position, Velocity, MovementSystem
+from common import Position, Velocity, MovementSystem, Camera, CameraFollow, CameraSetupSystem, CameraFinishSystem
 from battle import BattleSystem, Attack, Team, FoodDrop, Health, NORMAL
 from food import Food, FoodSystem, wallet
 from upgrade_tree import get_upgrade_tree
