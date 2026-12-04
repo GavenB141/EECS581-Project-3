@@ -6,31 +6,30 @@ Description: Main gameplay loop. The GameScreen class in this file is a
 Authors: Gaven Behrends, Sakthi
 Created: 10.27.2026
 Revised: 12.3.2025
-Last update: display difficulty during gameplay
+Last update: Add SwarmManagementSystem
 '''
 
 import random
 
 import pyray as rl
 
-from battle import NORMAL, Attack, BattleSystem, FoodDrop, Health, Team
+from battle import NORMAL, Attack, BattleSystem, Health, Team
 from common import (
     Camera,
     CameraFinishSystem,
     CameraFollow,
     CameraSetupSystem,
     MovementSystem,
-    Position,
-    Velocity,
     view_rect,
 )
+from difficulty import difficulty_settings
 from food import FoodSystem, wallet
 from stack_screen import Button, GameOverScreen, PauseScreen, Screen
-from swarm_behavior import Movement, SwarmBehaviorSystem, SwarmBehaviorType
+from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
+from swarm_management import SwarmManagementSystem, spawn_swarm
 from swarm_renderer import SwarmRenderSystem
 from upgrade_tree import get_upgrade_tree
-from world import System , World
-from difficulty import difficulty_settings
+from world import System, World
 
 
 class GameScreen(Screen):
@@ -41,7 +40,7 @@ class GameScreen(Screen):
         pause_btn = Button(
             "||",
             lambda: screen_stack.push(PauseScreen(screen_stack)),
-            86, 32, 50, 40
+            86, 40, 50, 40
         )
         self.buttons = [pause_btn]
 
@@ -78,12 +77,15 @@ class GameScreen(Screen):
         self.world.register_system(SwarmRenderSystem(rl.get_screen_width(),
                                                      rl.get_screen_height()))
         self.world.register_system(CameraFinishSystem())
+        # SwarmManagementSystem may draw UI so it goes after camera finishes
+        self.world.register_system(SwarmManagementSystem())
 
         camera_e = self.world.create_entity()
         self.world.add(camera_e, Camera())
         # Spawn initial bugs
         center_y = self.arena.y + self.arena.height / 2
-        main_swarm = self._spawn_swarm(
+        main_swarm = spawn_swarm(
+            self.world,
             self.arena.x + self.arena.width / 4,
             self.arena.y + 10,
             Team.PLAYER,
@@ -92,33 +94,20 @@ class GameScreen(Screen):
         )
         self.world.add(main_swarm, CameraFollow())
         # Spawn an idle player swarm
-        self._spawn_swarm(
+        spawn_swarm(
+            self.world,
             self.arena.x + self.arena.width / 4,
             self.arena.y + self.arena.height - 10,
             Team.PLAYER,
             200
         )
         self._spawn_enemy(center_y)
-
-    def _spawn_swarm(self, x, y, team, speed, attack=None,
-                     behavior=SwarmBehaviorType.IDLE):
-        entity = self.world.create_entity()
-        self.world.add(entity, Position(x, y))
-        self.world.add(entity, Velocity())
-        self.world.add(entity, Team(team))
-        self.world.add(entity, Movement(speed))
-        self.world.add(entity, Health())
-        self.world.add(entity, Attack() if attack is None else attack)
-        self.world.add(entity, behavior)
-        # Only enemies give food when they die
-        if team == Team.AI:
-            self.world.add(entity, FoodDrop(5))
-        return entity
-        
+                
     def _spawn_enemy(self, y):
         # Give the AI a harder hit but a shorter reach so moving matters.
         enemy_attack = Attack(damage=12, attack_range=55)
-        self._spawn_swarm(
+        spawn_swarm(
+            self.world,
             self.arena.x + self.arena.width * 3 / 4,
             y,
             Team.AI,
@@ -202,10 +191,6 @@ class GameScreen(Screen):
 
         self.world.render()
 
-        rl.draw_text(
-            "Move with WASD or arrows. Stay just out of the AI's reach.",
-            16, 24, 18, rl.WHITE,
-        )
         rl.draw_text(
             f"Round: {self.round}",
             16, 60, 20, rl.YELLOW,

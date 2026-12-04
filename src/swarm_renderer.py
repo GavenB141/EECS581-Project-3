@@ -121,7 +121,14 @@ class SwarmParticles:
         # How fast each bug wobbles
         self.wobble_speed = rng.uniform(6.0, 12.0, n)
         # How fast each bug moves
-        self.move_speed = rng.uniform(160.0, 220.0, n)        
+        self.move_speed = rng.uniform(160.0, 220.0, n)
+
+    @classmethod
+    def from_dots(cls, pos, kind):
+        p = cls.__new__(cls)
+        p.pos, p.kind = pos, kind
+        p.home = np.empty((0, 2))
+        return p
 
 def make_homes(n: int, radius: float, rng: np.random.Generator) -> np.ndarray:
     """Generate n random coordinates within the radius"""

@@ -4,13 +4,16 @@ KUID: 3127420
 Class Name: Wallet, Food, FoodDrop, FoodSystem
 Last Modified: 12.3.26
 Purpose: Runs the functionaility of the food system, including gaining/dropping and storing food.
-Last update: Move food drawing into FoodSystem from GameScreen
+Last update: Allow multiple player swarms to pick up food
 '''
 import math
 import random
+
 import pyray as rl
+
+from battle import Health, Team
 from common import Position
-from battle import Team
+from swarm_renderer import swarm_radius
 from world import Entity, System
 
 
@@ -45,20 +48,18 @@ class FoodSystem(System):
                  spawn_interval=4.0, max_on_map=6):
         self.wallet = wallet
         self.bounds = bounds              # (left, top, right, bottom)
-        self.pickup_radius = pickup_radius
         self.spawn_interval = spawn_interval
         self.max_on_map = max_on_map
         self.timer = spawn_interval
 
     def run(self, world, dt):
         # Pickup: only the player collects food
-        player = next((p for p, t in world.query(Position, Team)
-                       if t.name == Team.PLAYER), None)
-        count = 0
-        if player is not None:
+        for (player, team, health) in world.query(Position, Team, Health):
+            if team.name != Team.PLAYER:
+                continue
             eaten = []
             for e, pos, food in world.query(Entity, Position, Food):
-                if math.hypot(pos.x - player.x, pos.y - player.y) <= self.pickup_radius:
+                if math.hypot(pos.x - player.x, pos.y - player.y) <= swarm_radius(health.bugs):
                     self.wallet.add(food.value)
                     eaten.append(e)
             for e in eaten:
