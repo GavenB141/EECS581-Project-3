@@ -194,3 +194,9 @@ class BattleSystem(System):
                 hp.state = NORMAL
             else:
                 self._apply(hp, FREEZING, 0) 
+
+    def _apply(self, hp, state, dot):
+        if hp.state != state:
+            hp.tick_timer = TICK_TIME
+            hp.state = state
+            hp.dot_damage = dot
