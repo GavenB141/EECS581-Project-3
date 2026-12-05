@@ -4,7 +4,7 @@ KUID: 3127420
 Class Name: Wallet, Food, FoodDrop, FoodSystem
 Last Modified: 12.3.26
 Purpose: Runs the functionaility of the food system, including gaining/dropping and storing food.
-Last update: Allow multiple player swarms to pick up food
+Last update: Wallet split into carried/stored for the hive
 '''
 import math
 import random
@@ -18,17 +18,43 @@ from world import Entity, System
 
 
 class Wallet:
-    """Persistent currency. Lives outside the World so it survives round restarts."""
+    """Persistent currency. Lives outside the World so it survives round restarts.
+
+    carried: food held by the swarms this run; LOST if the player dies.
+    stored:  food banked at the hive; persistent, spent on upgrades.
+    """
     def __init__(self):
-        self.food = 0
+        self.carried = 0
+        self.stored = 0
+        self.run_stored = 0      # food banked at the hive this run (for game-over screen)
+
+    def start_run(self):
+        self.carried = 0
+        self.run_stored = 0
 
     def add(self, amount):
-        self.food += amount
+        """Gain food from the map or kills (goes to carried)."""
+        self.carried += amount
+
+    def deposit(self):
+        """Move all carried food into storage. Returns the amount moved."""
+        amount = self.carried
+        self.stored += amount
+        self.run_stored += amount
+        self.carried = 0
+        return amount
+
+    def lose_carried(self):
+        """Player died: carried food is gone. Returns the amount lost."""
+        lost = self.carried
+        self.carried = 0
+        return lost
 
     def spend(self, amount):
-        if self.food < amount:
+        """Spend stored food only."""
+        if self.stored < amount:
             return False
-        self.food -= amount
+        self.stored -= amount
         return True
 
 class Food:

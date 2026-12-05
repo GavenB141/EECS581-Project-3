@@ -267,9 +267,9 @@ class UpgradeScreen(Screen):
         from upgrade_tree import get_upgrade_tree
 
         recovery = get_upgrade_tree().round_recovery
-        purchased, remaining = recovery.purchase(wallet.food)
+        purchased, remaining = recovery.purchase(wallet.stored)
         if purchased:
-            wallet.food = remaining
+            wallet.stored = remaining
 
 
     def render(self):
@@ -298,7 +298,7 @@ class UpgradeScreen(Screen):
             f"Round heal: {get_upgrade_tree().round_heal_percent():g}%",
             220, 280, 20, rl.WHITE
         )
-        rl.draw_text(f"Food: {wallet.food}", 220, 310, 20, rl.YELLOW)
+        rl.draw_text(f"Stored food: {wallet.stored}", 220, 310, 20, rl.YELLOW)
 
         # 3. Call super().render() to draw the buttons on top of everything else
         super().render()

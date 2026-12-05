@@ -24,6 +24,7 @@ from common import (
 )
 from difficulty import difficulty_settings
 from food import FoodSystem, wallet
+from hive import HiveSystem, spawn_hive
 from stack_screen import Button, GameOverScreen, PauseScreen, Screen
 from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem, spawn_swarm
@@ -55,7 +56,7 @@ class GameScreen(Screen):
         self.enemy_swarm_count = 1
         self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
-        self.food_starting_balance = wallet.food
+        wallet.start_run()
         self.world = World()
 
         bounds = (
@@ -73,6 +74,8 @@ class GameScreen(Screen):
         self.world.register_system(MovementSystem(bounds))
         self.world.register_system(BattleSystem(wallet))
         self.world.register_system(FoodSystem(wallet, bounds))
+        # Hive banks carried food; draws under the swarms
+        self.world.register_system(HiveSystem(wallet))
         # Finally draw the swarms
         self.world.register_system(SwarmRenderSystem(rl.get_screen_width(),
                                                      rl.get_screen_height()))
@@ -82,6 +85,9 @@ class GameScreen(Screen):
 
         camera_e = self.world.create_entity()
         self.world.add(camera_e, Camera())
+        # Hive on the left side of the arena
+        spawn_hive(self.world, self.arena.x + 300,
+                    self.arena.y + self.arena.height / 2)
         # Spawn initial bugs
         center_y = self.arena.y + self.arena.height / 2
         main_swarm = spawn_swarm(
@@ -165,7 +171,8 @@ class GameScreen(Screen):
     def _end(self, message):
         self.result = message
         rounds_survived = max(0, self.round - 1)
-        food_collected = max(0, wallet.food - self.food_starting_balance)
+        food_collected = wallet.run_stored  # only food banked at the hive counts
+        wallet.lose_carried()  # anything not banked at the hive is lost
         self.screen_stack.push(
             GameOverScreen(
                 self.screen_stack,
@@ -196,8 +203,12 @@ class GameScreen(Screen):
             16, 60, 20, rl.YELLOW,
         )
         rl.draw_text(
-            f"Food: {wallet.food}",
+            f"Carried: {wallet.carried}",
             16, 86, 20, rl.YELLOW,
+        )
+        rl.draw_text(
+            f"Stored: {wallet.stored}",
+            16, 112, 20, rl.GOLD,
         )
 
          # Display the selected difficulty during gameplay.
