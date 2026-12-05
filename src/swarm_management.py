@@ -11,7 +11,7 @@ import math
 import pyray as rl
 
 from battle import Attack, FoodDrop, Health, Team
-from common import CameraFollow, Position, Velocity
+from common import CameraFollow, Position, Velocity, Camera
 from swarm_behavior import HoldPoint, Movement, SwarmBehaviorType
 from swarm_renderer import TYPE_INDEX, SwarmParticles, swarm_radius
 from world import Entity, System, World
@@ -42,6 +42,7 @@ class SwarmManagementSystem(System):
         if rl.is_key_pressed(rl.KeyboardKey.KEY_Q):
             self._split_swarm(world, self.selected_swarm)
         self._select_behavior()
+        self._click_select_swarm(world)
 
     def _select_behavior(self):
         if rl.is_key_pressed(rl.KeyboardKey.KEY_ONE):
@@ -51,6 +52,25 @@ class SwarmManagementSystem(System):
         elif rl.is_key_pressed(rl.KeyboardKey.KEY_THREE):
             self.ordered_behavior = SwarmBehaviorType.HOLD
 
+    def _click_select_swarm(self, world: World):
+        if not rl.is_mouse_button_pressed(rl.MouseButton.MOUSE_BUTTON_LEFT):
+            return
+        camera = next((c for (c,) in world.query(Camera)), None)
+        clicked = rl.get_mouse_position()
+        if isinstance(camera, Camera):
+            clicked = rl.get_screen_to_world_2d(clicked, camera.camera)
+        nearest_swarm: Entity | None = None
+        nearest_dist = math.inf
+        for id, position, health, team in world.query(Entity, Position, Health, Team):
+            if team.name != Team.PLAYER:
+                continue
+            dist = math.hypot(position.x - clicked.x, position.y - clicked.y)
+            if dist < swarm_radius(health.bugs) and dist < nearest_dist:
+                nearest_swarm = id
+                nearest_dist = dist
+        if nearest_swarm is not None:
+            self._select_swarm(world, nearest_swarm)
+            
     def _cycle_selection(self, world: World):
         """Switch to the next swarm when tab is pressed"""
         if (rl.is_key_pressed(rl.KeyboardKey.KEY_TAB)):
