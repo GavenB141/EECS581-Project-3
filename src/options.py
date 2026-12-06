@@ -4,6 +4,8 @@ from difficulty import difficulty_settings
 
 # Window presets keep the game layout predictable instead of allowing arbitrary sizes.
 WINDOW_SIZES = (
+    (640, 480),
+    (800, 600),
     (960, 720),
     (1200, 900),
     (1440, 1080),
@@ -14,7 +16,7 @@ WINDOW_SIZES = (
 
 class WindowSettings:
     def __init__(self):
-        # The default 1200x900 window is the middle preset.
+        # Default to 800x600
         self.index = 1
 
     @property
@@ -34,7 +36,7 @@ class WindowSettings:
 
     def set_index(self, index):
         # Clamp slider values so they always select a valid window preset.
-        self.index = max(0, min(len(WINDOW_SIZES) - 1, int(round(index))))
+        self.index = max(0, min(len(WINDOW_SIZES) - 1, round(index)))
         return self.size
 
 
@@ -89,6 +91,8 @@ class OptionsScreen(Screen):
             normal_btn,
             hard_btn
         ]
+
+        self._selected_index: int = window_settings.index 
         
         # Track whether the player is dragging the custom window-size slider.
         self.dragging_slider = False
@@ -107,10 +111,11 @@ class OptionsScreen(Screen):
                 left = self.slider_rect.x
                 width = self.slider_rect.width
                 fraction = max(0.0, min(1.0, (mouse.x - left) / width))
-                index = fraction * (len(WINDOW_SIZES) - 1)
-                resize_window(index)
+                # Wait until release to apply the change
+                self._selected_index = round(fraction * (len(WINDOW_SIZES) - 1))
             if rl.is_mouse_button_released(rl.MOUSE_BUTTON_LEFT):
                 self.dragging_slider = False
+                resize_window(self._selected_index)
 
     def update(self):
         pass
@@ -138,7 +143,7 @@ class OptionsScreen(Screen):
             rl.GREEN,
         )
 
-        width, height = window_settings.size
+        width, height = WINDOW_SIZES[self._selected_index]
         size_text = f"Window Size: {width} x {height}"
         size_width = rl.measure_text(size_text, 20)
         rl.draw_text(
@@ -158,10 +163,11 @@ class OptionsScreen(Screen):
         rl.draw_rectangle_rec(self.slider_rect, rl.LIGHTGRAY)
         rl.draw_rectangle_lines_ex(self.slider_rect, 2, rl.DARKGRAY)
 
-        fraction = window_settings.index / (len(WINDOW_SIZES) - 1)
+        fraction = self._selected_index / (len(WINDOW_SIZES) - 1)
         knob_x = slider_x + fraction * slider_width
         rl.draw_circle(int(knob_x), int(slider_y + 12), 14, rl.WHITE)
         rl.draw_circle_lines(int(knob_x), int(slider_y + 12), 14, rl.DARKGREEN)
+
         # display the currently selected difficulty
         difficulty_text = f"Difficulty = {difficulty_settings.mode}" 
         text_width = rl.measure_text(difficulty_text, 20)   
