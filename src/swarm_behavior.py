@@ -12,7 +12,8 @@ from enum import Enum
 import numpy as np
 import pyray as rl
 
-from battle import Attack, FoodDrop, Health, Team
+from battle import FoodDrop, Health, Team
+from bug_stats import engagement_range
 from common import Position, Velocity
 from food import Food
 from hive import Hive
@@ -114,10 +115,10 @@ class SwarmBehaviorSystem(System):
         """
         for (
             id, position, velocity, movement,
-            team, behavior, attack, health
+            team, behavior, health
         ) in world.query(
             Entity, Position, Velocity, Movement,
-            Team, SwarmBehaviorType, Attack, Health
+            Team, SwarmBehaviorType, Health
         ):
             if behavior != SwarmBehaviorType.CHASE:
                 continue
@@ -127,17 +128,22 @@ class SwarmBehaviorSystem(System):
             # Look for nearest opposing swarm
             target = None
             target_distance = math.inf
-            for other_position, other_team in world.query(Position, Team):
+            target_health: Health | None = None
+            for other_position, other_team, other_health in world.query(
+                Position, Team, Health
+            ):
                 if other_team.name == team.name:
                     continue
                 distance = math.hypot(other_position.x - position.x, other_position.y - position.y)
                 if distance < target_distance:
                     target_distance = distance
                     target = other_position
+                    target_health = other_health
             if target is None:
                 continue
             # Set velocity to chase
-            stop_distance = attack.range * 0.8
+            assert target_health is not None
+            stop_distance = engagement_range(health, target_health.bugs) * 0.8
             dx = target.x - position.x
             dy = target.y - position.y
             step = min(movement.speed, target_distance - stop_distance)
@@ -148,8 +154,8 @@ class SwarmBehaviorSystem(System):
         """
         Swarms with HOLD behavior remain still and attack enemies within a radius
         """
-        for (e, position, velocity, movement, behavior, attack, team, health) in world.query(
-            Entity, Position, Velocity, Movement, SwarmBehaviorType, Attack, Team, Health
+        for (e, position, velocity, movement, behavior, team, health) in world.query(
+            Entity, Position, Velocity, Movement, SwarmBehaviorType, Team, Health
         ):
             if behavior != SwarmBehaviorType.HOLD:
                 world.remove(e, HoldPoint)
@@ -163,8 +169,11 @@ class SwarmBehaviorSystem(System):
             # Search for nearby enemies
             target = None
             target_distance = math.inf
+            target_health: Health | None = None
             notice = HOLD_ATTACK_RANGE + swarm_radius(health.bugs)
-            for other_position, other_team, other_health in world.query(Position, Team, Health):
+            for other_position, other_team, other_health in world.query(
+                Position, Team, Health
+            ):
                 if other_team.name == team.name:
                     continue
                 distance = math.hypot(other_position.x - position.x,
@@ -173,6 +182,8 @@ class SwarmBehaviorSystem(System):
                 if edge < notice and distance < target_distance:
                     target_distance = distance
                     target = other_position
+                    target_health = other_health
+
             # Default to hold point
             if target is None:
                 target = p
@@ -185,7 +196,8 @@ class SwarmBehaviorSystem(System):
                         world.remove(e, PostHoldBehavior)
                 stop_distance = 0
             else:
-                stop_distance = attack.range * 0.8
+                assert target_health is not None
+                stop_distance = engagement_range(health, target_health.bugs) * 0.8
             if (target_distance < 1e-6):
                 velocity.x = 0
                 velocity.y = 0

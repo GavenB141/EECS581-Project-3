@@ -6,12 +6,11 @@ Created: 12.3.2026
 Revised: 12.5.2026
 Last update: Refinements to split/merge
 '''
-import copy
 import math
 
 import pyray as rl
 
-from battle import Attack, FoodDrop, Health, Team
+from battle import AttackTimers, FoodDrop, Health, Team
 from common import TRAVERSABLE, Camera, CameraFollow, Position, Velocity
 from swarm_behavior import HoldPoint, Movement, PostHoldBehavior, SwarmBehaviorType
 from swarm_renderer import TYPE_INDEX, SwarmParticles, swarm_radius
@@ -101,11 +100,10 @@ class SwarmManagementSystem(System):
         pos = world.get(swarm, Position)
         team = world.get(swarm, Team)
         movement = world.get(swarm, Movement)
-        attack = world.get(swarm, Attack)
         parts = world.get(swarm, SwarmParticles)
         drop = world.get(swarm, FoodDrop)
         assert isinstance(pos, Position) and isinstance(team, Team)
-        assert isinstance(movement, Movement) and isinstance(attack, Attack)
+        assert isinstance(movement, Movement)
 
         held_food = 0
         if isinstance(drop, FoodDrop):
@@ -138,7 +136,7 @@ class SwarmManagementSystem(System):
             new_health.tick_timer = h.tick_timer
             new_health.dot_damage = h.dot_damage
             world.add(sub_swarm, new_health)
-            world.add(sub_swarm, copy.copy(attack))
+            world.add(sub_swarm, AttackTimers())
             if isinstance(parts, SwarmParticles):
                 mask = parts.kind == TYPE_INDEX[kind]
                 world.add(sub_swarm, SwarmParticles.from_dots(parts.pos[mask], parts.kind[mask]))
@@ -202,14 +200,14 @@ class SwarmManagementSystem(System):
         
 
 def spawn_swarm(world: World, x, y, team, speed=200,
-                attack=None, behavior=SwarmBehaviorType.IDLE):
+                behavior=SwarmBehaviorType.IDLE):
     entity = world.create_entity()
     world.add(entity, Position(x, y))
     world.add(entity, Velocity())
     world.add(entity, Team(team))
     world.add(entity, Movement(speed))
     world.add(entity, Health())
-    world.add(entity, Attack() if attack is None else attack)
+    world.add(entity, AttackTimers())
     world.add(entity, behavior)
     # only enemies give food when they die
     if team == Team.AI:

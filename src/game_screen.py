@@ -5,15 +5,14 @@ Description: Main gameplay loop. The GameScreen class in this file is a
     and BattleGameScreen (written by Cooper Fish)
 Authors: Gaven Behrends, Sakthi
 Created: 10.27.2026
-Revised: 12.3.2025
-Last update: Add SwarmManagementSystem
+Revised: 12.5.2026
+Last update: Add ProjectileRenderSystem
 '''
-
 import random
 
 import pyray as rl
 
-from battle import NORMAL, Attack, BattleSystem, FoodDrop, Health, Team
+from battle import NORMAL, BattleSystem, FoodDrop, Health, Team
 from common import (
     ARENA,
     TRAVERSABLE,
@@ -27,6 +26,7 @@ from common import (
 from difficulty import difficulty_settings
 from food import FoodSystem, wallet
 from hive import HiveSystem, spawn_hive
+from projectile_renderer import ProjectileRenderSystem
 from stack_screen import Button, GameOverScreen, PauseScreen, Screen
 from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem, spawn_swarm
@@ -64,15 +64,17 @@ class GameScreen(Screen):
         self.world.register_system(SwarmBehaviorSystem())
         # Move everything next so battle/food logic uses updated positions
         self.world.register_system(MovementSystem(TRAVERSABLE))
-        self.world.register_system(BattleSystem())
+        projectiles = ProjectileRenderSystem()
+        self.world.register_system(BattleSystem(projectiles))
         self.world.register_system(FoodSystem(TRAVERSABLE))
         # Hive banks carried food; draws under the swarms
         self.world.register_system(HiveSystem(wallet))
         # Finally draw the swarms
         self.world.register_system(SwarmRenderSystem(rl.get_screen_width(),
                                                      rl.get_screen_height()))
+        self.world.register_system(projectiles)
         self.world.register_system(CameraFinishSystem())
-        # SwarmManagementSystem may draw UI so it goes after camera finishes
+        # SwarmManagementSystem draws UI so it goes after camera finishes
         self.world.register_system(SwarmManagementSystem())
 
         camera_e = self.world.create_entity()
@@ -102,15 +104,12 @@ class GameScreen(Screen):
         self._spawn_enemy(center_y)
                 
     def _spawn_enemy(self, y):
-        # Give the AI a harder hit but a shorter reach so moving matters.
-        enemy_attack = Attack(damage=12, attack_range=55)
         spawn_swarm(
             self.world,
             ARENA.x + ARENA.width * 3 / 4,
             y,
             Team.AI,
             100,
-            enemy_attack,
             SwarmBehaviorType.CHASE
         )
 
