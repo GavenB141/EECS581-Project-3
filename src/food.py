@@ -2,53 +2,43 @@
 Author: Max Toney
 KUID: 3127420
 Class Name: Wallet, Food, FoodDrop, FoodSystem
-Last Modified: 12.3.26
+Last Modified: 12.5.26
 Purpose: Runs the functionaility of the food system, including gaining/dropping and storing food.
-Last update: Wallet split into carried/stored for the hive
+Last update: Move 'carried' into player-swarm FoodDrop component
 '''
 import math
 import random
 
 import pyray as rl
 
-from battle import Health, Team
+from battle import Health, Team, FoodDrop
 from common import Position
 from swarm_renderer import swarm_radius
-from world import Entity, System
+from world import Entity, System, World
 
 
 class Wallet:
     """Persistent currency. Lives outside the World so it survives round restarts.
 
-    carried: food held by the swarms this run; LOST if the player dies.
     stored:  food banked at the hive; persistent, spent on upgrades.
     """
     def __init__(self):
-        self.carried = 0
         self.stored = 0
         self.run_stored = 0      # food banked at the hive this run (for game-over screen)
 
     def start_run(self):
-        self.carried = 0
         self.run_stored = 0
 
-    def add(self, amount):
-        """Gain food from the map or kills (goes to carried)."""
-        self.carried += amount
-
-    def deposit(self):
+    def deposit(self, world: World, entity: Entity):
         """Move all carried food into storage. Returns the amount moved."""
-        amount = self.carried
+        carried = world.get(entity, FoodDrop)
+        if not isinstance(carried, FoodDrop):
+            return 0
+        amount = carried.amount
         self.stored += amount
         self.run_stored += amount
-        self.carried = 0
+        carried.amount = 0
         return amount
-
-    def lose_carried(self):
-        """Player died: carried food is gone. Returns the amount lost."""
-        lost = self.carried
-        self.carried = 0
-        return lost
 
     def spend(self, amount):
         """Spend stored food only."""
@@ -70,23 +60,23 @@ def spawn_food(world, x, y, value=1):
 
 class FoodSystem(System):
     """Handles pickups and random spawning. Register AFTER BattleSystem."""
-    def __init__(self, wallet, bounds, pickup_radius=24,
-                 spawn_interval=4.0, max_on_map=6):
-        self.wallet = wallet
+    def __init__(self, bounds, spawn_interval=4.0, max_on_map=6):
         self.bounds = bounds              # (left, top, right, bottom)
         self.spawn_interval = spawn_interval
         self.max_on_map = max_on_map
         self.timer = spawn_interval
 
     def run(self, world, dt):
-        # Pickup: only the player collects food
-        for (player, team, health) in world.query(Position, Team, Health):
-            if team.name != Team.PLAYER:
-                continue
+        # Pickup: any swarm can pick up food, which is dropped when it perishes
+        for (s, player, team, health) in world.query(Entity, Position, Team, Health):
             eaten = []
             for e, pos, food in world.query(Entity, Position, Food):
                 if math.hypot(pos.x - player.x, pos.y - player.y) <= swarm_radius(health.bugs):
-                    self.wallet.add(food.value)
+                    food_drop = world.get(s, FoodDrop)
+                    if food_drop is None:
+                        world.add(s, FoodDrop(food.value))
+                    else:
+                        food_drop.amount += food.value
                     eaten.append(e)
             for e in eaten:
                 world.delete_entity(Entity(e))

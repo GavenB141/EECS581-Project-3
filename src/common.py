@@ -11,6 +11,12 @@ import pyray as rl
 
 from world import Entity, System, World
 
+ARENA = rl.Rectangle(0, 0, 3000, 2000)
+WALL_MARGIN = 24
+TRAVERSABLE = (ARENA.x + WALL_MARGIN, ARENA.y + WALL_MARGIN,
+               ARENA.x + ARENA.width - WALL_MARGIN,
+               ARENA.y + ARENA.height - WALL_MARGIN)
+
 
 class Position:
     def __init__(self, x, y):

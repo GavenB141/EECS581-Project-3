@@ -3,7 +3,8 @@ Name: swarm_management.py
 Description: System for managing multiple player swarms
 Author: Gaven Behrends
 Created: 12.3.2026
-Revised: never
+Revised: 12.5.2026
+Last update: Refinements to split/merge
 '''
 import copy
 import math
@@ -11,8 +12,8 @@ import math
 import pyray as rl
 
 from battle import Attack, FoodDrop, Health, Team
-from common import CameraFollow, Position, Velocity, Camera
-from swarm_behavior import HoldPoint, Movement, SwarmBehaviorType
+from common import TRAVERSABLE, Camera, CameraFollow, Position, Velocity
+from swarm_behavior import HoldPoint, Movement, PostHoldBehavior, SwarmBehaviorType
 from swarm_renderer import TYPE_INDEX, SwarmParticles, swarm_radius
 from world import Entity, System, World
 
@@ -40,7 +41,7 @@ class SwarmManagementSystem(System):
             self._select_swarm(world, self.player_swarms[0])
         self._cycle_selection(world)
         if rl.is_key_pressed(rl.KeyboardKey.KEY_Q):
-            self._split_swarm(world, self.selected_swarm)
+            self._split_swarm(world)
         self._select_behavior()
         self._click_select_swarm(world)
 
@@ -51,6 +52,8 @@ class SwarmManagementSystem(System):
             self.ordered_behavior = SwarmBehaviorType.CHASE
         elif rl.is_key_pressed(rl.KeyboardKey.KEY_THREE):
             self.ordered_behavior = SwarmBehaviorType.HOLD
+        elif rl.is_key_pressed(rl.KeyboardKey.KEY_FOUR):
+            self.ordered_behavior = SwarmBehaviorType.GATHER
 
     def _click_select_swarm(self, world: World):
         if not rl.is_mouse_button_pressed(rl.MouseButton.MOUSE_BUTTON_LEFT):
@@ -82,7 +85,8 @@ class SwarmManagementSystem(System):
             swarm = self.player_swarms[index % len(self.player_swarms)]
             self._select_swarm(world, swarm)
 
-    def _split_swarm(self, world: World, swarm: Entity):
+    def _split_swarm(self, world: World):
+        swarm = self.selected_swarm
         h = world.get(swarm, Health)
         assert isinstance(h, Health)
         # Biggest kinds first
@@ -99,8 +103,13 @@ class SwarmManagementSystem(System):
         movement = world.get(swarm, Movement)
         attack = world.get(swarm, Attack)
         parts = world.get(swarm, SwarmParticles)
+        drop = world.get(swarm, FoodDrop)
         assert isinstance(pos, Position) and isinstance(team, Team)
         assert isinstance(movement, Movement) and isinstance(attack, Attack)
+
+        held_food = 0
+        if isinstance(drop, FoodDrop):
+            held_food = drop.amount
 
         total = h.bugs
         ring = 100 + swarm_radius(total)
@@ -110,6 +119,9 @@ class SwarmManagementSystem(System):
             angle = 2 * math.pi * (i - 1) / (len(kinds) - 1)
             spot_x = pos.x + ring * math.cos(angle) if i > 0 else pos.x
             spot_y = pos.y + ring * math.sin(angle) if i > 0 else pos.y
+            left, top, right, bottom = TRAVERSABLE
+            spot_x = min(right, max(left, spot_x))
+            spot_y = min(bottom, max(top, spot_y))
 
             # Create new swarm
             sub_swarm = world.create_entity()
@@ -117,19 +129,28 @@ class SwarmManagementSystem(System):
             world.add(sub_swarm, Velocity())
             world.add(sub_swarm, Team(team.name))
             world.add(sub_swarm, Movement(movement.speed))
+            food_share = held_food // len(kinds)
+            if i == 0:
+                food_share += held_food % len(kinds)
+            world.add(sub_swarm, FoodDrop(food_share))
             new_health = Health(bugs=n, mix={kind: 1})
             new_health.state = h.state
             new_health.tick_timer = h.tick_timer
             new_health.dot_damage = h.dot_damage
             world.add(sub_swarm, new_health)
             world.add(sub_swarm, copy.copy(attack))
-            world.add(sub_swarm, SwarmBehaviorType.HOLD)
-            world.add(sub_swarm, HoldPoint(spot_x, spot_y))
             if isinstance(parts, SwarmParticles):
                 mask = parts.kind == TYPE_INDEX[kind]
                 world.add(sub_swarm, SwarmParticles.from_dots(parts.pos[mask], parts.kind[mask]))
             if i == 0:
+                world.add(sub_swarm, self.ordered_behavior)
                 self._select_swarm(world, sub_swarm)
+            else:
+                world.add(sub_swarm, SwarmBehaviorType.HOLD)
+                if self.ordered_behavior != SwarmBehaviorType.IDLE:
+                    world.add(sub_swarm, PostHoldBehavior(self.ordered_behavior))
+                world.add(sub_swarm, HoldPoint(spot_x, spot_y))
+                
         world.delete_entity(swarm)
     
     def _select_swarm(self, world: World, swarm: Entity):
@@ -156,7 +177,8 @@ class SwarmManagementSystem(System):
                 BEHAVIOR_COLORS = {
                     SwarmBehaviorType.IDLE: rl.LIGHTGRAY,
                     SwarmBehaviorType.CHASE: rl.ORANGE,
-                    SwarmBehaviorType.HOLD: rl.YELLOW
+                    SwarmBehaviorType.HOLD: rl.YELLOW,
+                    SwarmBehaviorType.GATHER: rl.GREEN
                 }
                 rl.draw_rectangle(draw_x, 0, width, 40, BEHAVIOR_COLORS[behavior])
             else:

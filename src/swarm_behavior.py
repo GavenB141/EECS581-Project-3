@@ -3,28 +3,38 @@ Name: swarm_behavior.py
 Description: Components and systems for resolving swarm interactions.
 Author: Anthony Tran, Gaven Behrends
 Created: 11.10.2026
-Revised: 12.2.2026
-Last update: Idle swarm merging behavior
+Revised: 12.5.2026
+Last update: GATHER behavior
 '''
-
 import math
 from enum import Enum
 
 import numpy as np
 import pyray as rl
 
-from battle import Attack, Health, Team
+from battle import Attack, FoodDrop, Health, Team
 from common import Position, Velocity
+from food import Food
+from hive import Hive
 from swarm_renderer import SwarmParticles, swarm_radius
 from world import Entity, System, World
 
 IDLE_MERGE_RANGE = 120.0
 HOLD_ATTACK_RANGE = 240.0
+GATHER_RETURN_THRESH = 10
 
 
 class Movement:
     def __init__(self, speed):
         self.speed = speed
+
+
+class SwarmBehaviorType(Enum):
+    KEYBOARD_CONTROL = 0
+    IDLE = 1
+    CHASE = 2
+    HOLD = 3
+    GATHER = 4
 
 
 class HoldPoint:
@@ -33,22 +43,25 @@ class HoldPoint:
         self.x = x
         self.y = y
 
-
-class SwarmBehaviorType(Enum):
-    KEYBOARD_CONTROL = 0
-    IDLE = 1
-    CHASE = 2
-    HOLD = 3
+        
+class PostHoldBehavior:
+    """A behavior to swap to after reaching the hold point. For split swarms"""
+    def __init__(self, behavior: SwarmBehaviorType):
+        self.behavior = behavior
 
 
 class SwarmBehaviorSystem(System):
     def run(self, world, dt):
-        self._idle(world, dt)
-        self._chase(world, dt)
-        self._hold(world, dt)
-        self._keyboard(world, dt)
+        self._idle(world)
+        self._chase(world)
+        self._hold(world)
+        self._gather(world)
+        self._keyboard(world)
 
-    def _idle(self, world, dt):
+    def _idle(self, world):
+        """
+        Swarms with IDLE behavior wait for friendly swarms to approach and join them.
+        """
         for (
             id, position, velocity, movement,
             team, behavior, health
@@ -95,7 +108,10 @@ class SwarmBehaviorSystem(System):
                 velocity.x = dx * movement.speed / target_distance
                 velocity.y = dy * movement.speed / target_distance
 
-    def _chase(self, world, dt):
+    def _chase(self, world):
+        """
+        Swarms with CHASE behavior continually seek out enemies to attack.
+        """
         for (
             id, position, velocity, movement,
             team, behavior, attack, health
@@ -128,13 +144,16 @@ class SwarmBehaviorSystem(System):
             velocity.x = dx * step / target_distance
             velocity.y = dy * step / target_distance
 
-    def _hold(self, world, dt):
+    def _hold(self, world):
+        """
+        Swarms with HOLD behavior remain still and attack enemies within a radius
+        """
         for (e, position, velocity, movement, behavior, attack, team, health) in world.query(
             Entity, Position, Velocity, Movement, SwarmBehaviorType, Attack, Team, Health
         ):
             if behavior != SwarmBehaviorType.HOLD:
-                if world.get(e, HoldPoint) is not None:
-                    world.remove(e, HoldPoint)
+                world.remove(e, HoldPoint)
+                world.remove(e, PostHoldBehavior)
                 continue
             # Find hold point
             p = world.get(e, HoldPoint)
@@ -158,6 +177,12 @@ class SwarmBehaviorSystem(System):
             if target is None:
                 target = p
                 target_distance = math.hypot(p.x - position.x, p.y - position.y)
+                if target_distance < 8.0:
+                    post_hold = world.get(e, PostHoldBehavior)
+                    if isinstance(post_hold, PostHoldBehavior):
+                        world.add(e, post_hold.behavior)
+                        world.remove(e, HoldPoint)
+                        world.remove(e, PostHoldBehavior)
                 stop_distance = 0
             else:
                 stop_distance = attack.range * 0.8
@@ -168,11 +193,63 @@ class SwarmBehaviorSystem(System):
             # Set velocity to chase
             dx = target.x - position.x
             dy = target.y - position.y
-            step = max(0.0, target_distance - stop_distance)
+            step = max(0.0, min(movement.speed, target_distance - stop_distance))
             velocity.x = dx * step / target_distance
             velocity.y = dy * step / target_distance
+
+    def _gather(self, world):
+        """
+        Swarms with GATHER behavior search for food pickups
+        and, if player-aligned, return them to the hive.
+        """
+        # Food already targeted this frame by team name
+        targeted_food: dict[str, list[Position]] = {
+            Team.PLAYER: [],
+            Team.AI: []
+        }
+        for (
+            id, position, velocity, movement, behavior, health, team
+        ) in world.query(
+            Entity, Position, Velocity, Movement, SwarmBehaviorType, Health, Team
+        ):
+            if behavior != SwarmBehaviorType.GATHER:
+                continue
+            drop = world.get(id, FoodDrop)
+            if not isinstance(drop, FoodDrop):
+                drop = FoodDrop(0)
+                world.add(id, drop)
+
+            target_dist = math.inf
+            target = None
+            if team.name == Team.PLAYER and drop.amount >= GATHER_RETURN_THRESH:
+                search_for = Hive
+            else:
+                search_for = Food
+            # Find nearest
+            for (pos, _) in world.query(Position, search_for):
+                if search_for == Food and pos in targeted_food[team.name]:
+                    continue
+                dist = math.hypot(pos.x - position.x, pos.y - position.y)
+                if dist < target_dist:
+                    target_dist = dist
+                    target = pos
+            if search_for == Food and isinstance(target, Position):
+                targeted_food[team.name].append(target)
+            # Set velocity
+            if target is None or target_dist < 1e-6:
+                velocity.x = 0
+                velocity.y = 0
+                continue
+            dx = target.x - position.x
+            dy = target.y - position.y
+            velocity.x = dx * movement.speed / target_dist
+            velocity.y = dy * movement.speed / target_dist
             
-    def _keyboard(self, world, dt):
+            
+    def _keyboard(self, world):
+        """
+        Swarms with KEYBOARD_CONTROL behavior respond to keys
+        """
         for (velocity, movement, behavior, health) in world.query(
             Velocity, Movement, SwarmBehaviorType, Health
         ):
@@ -212,4 +289,15 @@ def merge_swarms(world: World, main_swarm: Entity, merging_swarm: Entity):
     swarm_a.max_bugs += swarm_b.max_bugs
     parts_a.pos = np.concatenate([parts_a.pos, parts_b.pos])
     parts_a.kind = np.concatenate([parts_a.kind, parts_b.kind])
+
+    # Combine carried food
+    drop_a = world.get(main_swarm, FoodDrop)
+    drop_b = world.get(merging_swarm, FoodDrop)
+    total = 0
+    if isinstance(drop_a, FoodDrop):
+        total += drop_a.amount
+    if isinstance(drop_b, FoodDrop):
+        total += drop_b.amount
+    world.add(main_swarm, FoodDrop(total))
+    
     world.delete_entity(merging_swarm)

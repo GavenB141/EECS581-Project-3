@@ -9,7 +9,7 @@ import pyray as rl
 from battle import Team, Health
 from common import Position
 from swarm_renderer import swarm_radius
-from world import System
+from world import System, Entity
 
 class Hive:
     """Marks an entity as a hive (needs a Position too)."""
@@ -33,18 +33,17 @@ class HiveSystem(System):
         self.popup_timer = 0.0
     def run(self, world, dt):
         self.popup_timer = max(0.0, self.popup_timer - dt)
-        if self.wallet.carried <= 0:
-            return
         for h_pos, hive in world.query(Position, Hive):
-            for pos, team, health in world.query(Position, Team, Health):
+            for e, pos, team, health in world.query(Entity, Position, Team, Health):
                 if team.name != Team.PLAYER or health.bugs <= 0:
                     continue
                 reach = hive.radius + swarm_radius(health.bugs)
                 if (pos.x - h_pos.x) ** 2 + (pos.y - h_pos.y) ** 2 <= reach ** 2:
-                    self.popup_amount = self.wallet.deposit()
-                    self.popup_pos = (h_pos.x, h_pos.y)
-                    self.popup_timer = self.POPUP_TIME
-                    return
+                    amount = self.wallet.deposit(world, e)
+                    if amount > 0:
+                        self.popup_amount = amount
+                        self.popup_pos = (h_pos.x, h_pos.y)
+                        self.popup_timer = self.POPUP_TIME
     def draw(self, world):
         for pos, hive in world.query(Position, Hive):
             center = rl.Vector2(pos.x, pos.y)

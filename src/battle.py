@@ -3,8 +3,8 @@ Name: battle.py
 Description: Battle system
 Author: Cooper Fish
 Created: 11.10.2026
-Updated: 11.30.2026
-latest update: Reworked health, attack, and battlesystem classes as well as added choose_attack_type
+Updated: 12.5.2026
+latest update: FoodDrop rework
 '''
 
 import math
@@ -119,10 +119,6 @@ class FoodDrop:
         self.amount = amount
 
 class BattleSystem(System):
-    def __init__(self, wallet=None):
-        # The wallet lives outside the World so food survives round restarts.
-        self.wallet = wallet
-
     def run(self, world, dt):
         for (hp,) in world.query(Health):
             if hp.state in (ON_FIRE, POISONED):
@@ -148,11 +144,11 @@ class BattleSystem(System):
                         atk.timer = atk.cooldown
                         break
 
-        # Pay out food for dead enemies before they are deleted.
-        if self.wallet is not None:
-            for team, hp, drop in world.query(Team, Health, FoodDrop):
-                if team.name == Team.AI and hp.bugs <= 0:
-                    self.wallet.add(drop.amount)
+        # Drop food for dead swarms before they are deleted.
+        from food import spawn_food  # local import
+        for pos, hp, drop in world.query(Position, Health, FoodDrop):
+            if hp.bugs <= 0 and drop.amount > 0:
+                spawn_food(world, pos.x, pos.y, drop.amount)
 
         dead = [e for e, hp in world.query(Entity, Health) if hp.bugs <= 0]
         for e in dead:
