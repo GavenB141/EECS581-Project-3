@@ -10,19 +10,12 @@ Last update: Adapt to camera system
 import numpy as np
 import pyray as rl
 
-from battle import NORMAL, Attack, Health, Team
+from battle import NORMAL, Health, Team
+from bug_stats import BUG_COLORS, swarm_radius
 from common import Position, view_rect
 from world import Entity, System, World
 
-# Example bug type -> color mappings for now,
-# can be changed as game design updates
-BUG_TYPES = {
-    "biter": (235, 235, 235, 255),
-    "burner": (255, 140, 0, 255),
-    "chiller": (120, 200, 255, 255),
-    "spitter": (60, 180, 80, 255)
-}
-TYPE_INDEX = {name: i for i, name in enumerate(BUG_TYPES)}
+TYPE_INDEX = {name: i for i, name in enumerate(BUG_COLORS)}
 
 class SwarmRenderSystem(System):
     """Draws a particle layer for representing bugs."""
@@ -54,7 +47,7 @@ class SwarmRenderSystem(System):
         origin = np.floor([view.x, view.y])
         self.canvas[...] = 0
         for (particles,) in world.query(SwarmParticles):
-            for name, color in BUG_TYPES.items():
+            for name, color in BUG_COLORS.items():
                 mask = particles.kind == TYPE_INDEX[name]
                 self._paint(particles.pos[mask] - origin, color)
         # Lazily load particle buffer to GPU
@@ -138,28 +131,10 @@ def make_homes(n: int, radius: float, rng: np.random.Generator) -> np.ndarray:
     # Convert to Euclidian
     return np.stack([np.cos(angle) * dist, np.sin(angle) * dist], axis=1)
 
-def swarm_radius(n: int) -> float:
-    """Decide swarm radius based on size"""
-    return 4.0 + 2.5 * np.sqrt(n)
-
 def draw_swarm_hud(world: World):
-    for position, team, health, attack in world.query(
-        Position, Team, Health, Attack
+    for position, team, health in world.query(
+        Position, Team, Health
     ):
-        is_player = team.name == Team.PLAYER
-        color = rl.SKYBLUE if is_player else rl.ORANGE
-        range_color = (
-            rl.Color(100, 180, 240, 150)
-            if is_player
-            else rl.Color(255, 170, 80, 150)
-        )
-        rl.draw_circle_lines(
-            int(position.x),
-            int(position.y),
-            attack.range,
-            range_color,
-        )
-
         health_ratio = (
             max(0.0, min(1.0, health.bugs / health.max_bugs))
             if health.max_bugs > 0

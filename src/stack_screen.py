@@ -17,6 +17,10 @@ def start_game(screen_stack):
     from game_screen import GameScreen
     screen_stack.push(GameScreen(screen_stack))
 
+def open_options(screen_stack):
+    from options import OptionsScreen
+    screen_stack.push(OptionsScreen(screen_stack))
+
 class Stack: # Basic stack implementation using a list as the underlying data structure
   def __init__(self): 
     self.stack = []
@@ -110,7 +114,7 @@ class TitleScreen(Screen):
         super().__init__(screen_stack) # Enables inheritence from Screen
         start_btn = Button("Start Game", lambda: start_game(screen_stack), 300, 200, 200, 50)
         upgrade_btn = Button("Upgrades", lambda: screen_stack.push(UpgradeScreen(screen_stack)), 300, 275, 200, 50)
-        options_btn = Button("Options", lambda: screen_stack.push(OptionsScreen(screen_stack)), 300, 350, 200, 50)
+        options_btn = Button("Options", lambda: open_options(screen_stack), 300, 350, 200, 50)
         quit_btn = Button("Quit Game", lambda: exit(), 300, 425, 200, 50)
         
         
@@ -130,7 +134,6 @@ class TitleScreen(Screen):
         
         # 3. Call super().render() to draw the buttons on top of everything else
         super().render()
-
 class PauseScreen(Screen):
     def __init__(self, screen_stack):
         super().__init__(screen_stack)
@@ -290,18 +293,18 @@ class UpgradeScreen(Screen):
         from upgrade_tree import get_upgrade_tree
 
         recovery = get_upgrade_tree().round_recovery
-        purchased, remaining = recovery.purchase(wallet.stored_food)
+        purchased, remaining = recovery.purchase(wallet.stored)
         if purchased:
-            wallet.stored_food = remaining
+            wallet.stored = remaining
 
     def _purchase_hive_growth(self):
         from food import wallet
         from upgrade_tree import get_upgrade_tree
 
         growth = get_upgrade_tree().hive_growth
-        purchased, remaining = growth.purchase(wallet.stored_food)
+        purchased, remaining = growth.purchase(wallet.stored)
         if purchased:
-            wallet.stored_food = remaining
+            wallet.stored = remaining
 
 
     def render(self):
@@ -346,10 +349,3 @@ class UpgradeScreen(Screen):
 
         # 3. Call super().render() to draw the buttons on top of everything else
         super().render()
-
-    # Add method for implimenting upgrade tree and buttons here
-
-
-# Import the separately organized Options screen after stack classes are defined.
-# This avoids a circular module dependency while keeping Options available to menus.
-from options import OptionsScreen

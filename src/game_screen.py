@@ -5,17 +5,26 @@ Description: Main gameplay loop. The GameScreen class in this file is a
     and BattleGameScreen (written by Cooper Fish)
 Authors: Gaven Behrends, Sakthi
 Created: 10.27.2026
-Revised: 12.3.2025
-Last update: Add SwarmManagementSystem
+Revised: 12.5.2026
+Last update: Add ProjectileRenderSystem
 '''
-
 import math
 import random
 
 import pyray as rl
 
-from battle import NORMAL, Attack, BattleSystem, Health, HiveHealth, Team
+from battle import (
+    NORMAL,
+    Attack,
+    BattleSystem,
+    FoodDrop,
+    Health,
+    HiveHealth,
+    Team,
+)
 from common import (
+    ARENA,
+    TRAVERSABLE,
     Camera,
     CameraFinishSystem,
     CameraFollow,
@@ -26,17 +35,23 @@ from common import (
 )
 from difficulty import difficulty_settings
 from food import FoodSystem, wallet
-from hive import Hive, HiveManagementSystem, HiveRenderSystem
+from hive import Hive, HiveManagementSystem, HiveRenderSystem, HiveSystem
+from projectile_renderer import ProjectileRenderSystem
 from stack_screen import Button, GameOverScreen, PauseScreen, Screen
 from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem, spawn_swarm
-from swarm_renderer import SwarmRenderSystem
+from swarm_renderer import SwarmRenderSystem, draw_swarm_hud
 from upgrade_tree import get_upgrade_tree
 from world import Entity, System, World
 
 
 HIVE_CAPTURE_FOOD_REWARD = 25
 HIVE_RESPAWN_MIN_DISTANCE = Hive.RADIUS * 4
+
+
+class PlayerMovementInput:
+    def __init__(self):
+        self.player_direction = (0, 0)
 
 
 class GameScreen(Screen):
@@ -54,101 +69,86 @@ class GameScreen(Screen):
         self._build_world()
 
     def _build_world(self):
-        # Set bounds of the arena
-        self.arena = rl.Rectangle(0, 0, 3000, 2000)
-
         # Build world
+        self.arena = ARENA
         self.round = 1
         self.enemy_swarm_count = 1
         self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
-        self.food_starting_balance = (
-            wallet.collected_food + wallet.stored_food
-        )
+        self.movement = PlayerMovementInput()
+        self.food_starting_balance = wallet.collected_food + wallet.stored_food
+        wallet.start_run()
         self.world = World()
-
-        bounds = (
-            self.arena.x + 24,
-            self.arena.y + 24,
-            self.arena.x + self.arena.width - 24,
-            self.arena.y + self.arena.height - 24
-        )
         
         self.world.register_system(CameraSetupSystem())
-        self.world.register_system(ArenaSystem(self.arena))
+        self.world.register_system(ArenaSystem(ARENA))
         self.world.register_system(HiveRenderSystem())
         # SwarmBehaviorSystem determines how the swarms are going to move
         self.world.register_system(SwarmBehaviorSystem())
         # Move everything next so battle/food logic uses updated positions
-        self.world.register_system(MovementSystem(bounds))
-        self.world.register_system(BattleSystem(wallet))
-        self.world.register_system(FoodSystem(wallet, bounds))
+        self.world.register_system(MovementSystem(TRAVERSABLE))
+        projectiles = ProjectileRenderSystem()
+        self.battle_system = BattleSystem(projectiles)
+        self.world.register_system(self.battle_system)
+        self.world.register_system(FoodSystem(TRAVERSABLE))
+        # Hive banks carried food; draws under the swarms
+        self.world.register_system(HiveSystem(wallet))
         # Finally draw the swarms
         self.world.register_system(SwarmRenderSystem(rl.get_screen_width(),
                                                      rl.get_screen_height()))
+        self.world.register_system(projectiles)
         self.world.register_system(CameraFinishSystem())
         self.hive_management = HiveManagementSystem(wallet, self.screen_stack)
         self.world.register_system(self.hive_management)
-        # SwarmManagementSystem may draw UI so it goes after camera finishes
+        # SwarmManagementSystem draws UI so it goes after camera finishes
         self.world.register_system(SwarmManagementSystem())
 
         camera_e = self.world.create_entity()
         self.world.add(camera_e, Camera())
-        center_y = self.arena.y + self.arena.height / 2
+        center_y = ARENA.y + ARENA.height / 2
         self._spawn_hive(
-            self.arena.x + self.arena.width / 4, center_y, Team.PLAYER
+            ARENA.x + ARENA.width / 4, center_y, Team.PLAYER
         )
         self._spawn_hive(
-            self.arena.x + self.arena.width * 3 / 4, center_y, Team.AI
+            ARENA.x + ARENA.width * 3 / 4, center_y, Team.AI
         )
         self._generate_hive_stock()
-
         # Spawn initial bugs
         main_swarm = spawn_swarm(
             self.world,
-            self.arena.x + self.arena.width / 4,
-            self.arena.y + 10,
+            ARENA.x + ARENA.width / 4,
+            ARENA.y + 10,
             Team.PLAYER,
             200,
             behavior = SwarmBehaviorType.KEYBOARD_CONTROL
         )
+        self.world.add(main_swarm, Attack())
         self.world.add(main_swarm, CameraFollow())
-        # Spawn an idle player swarm
-        spawn_swarm(
-            self.world,
-            self.arena.x + self.arena.width / 4,
-            self.arena.y + self.arena.height - 10,
-            Team.PLAYER,
-            200
-        )
         self._spawn_enemy(center_y)
                 
     def _spawn_enemy(self, y):
-        # Give the AI a harder hit but a shorter reach so moving matters.
-        enemy_attack = Attack(damage=12, attack_range=55)
-        spawn_swarm(
+        enemy = spawn_swarm(
             self.world,
-            self.arena.x + self.arena.width * 3 / 4,
+            ARENA.x + ARENA.width * 3 / 4,
             y,
             Team.AI,
             100,
-            enemy_attack,
             SwarmBehaviorType.CHASE
         )
+        self.world.add(enemy, Attack())
 
     def _start_next_round(self):
         """Add 1-2 enemy swarms and place the new wave around the arena."""
         additional_enemies = random.randint(1, 2)
         self.enemy_swarm_count += additional_enemies
         self._heal_player_for_round()
-        self._generate_hive_stock()
-        center_y = self.arena.y + self.arena.height / 2
+        center_y = ARENA.y + ARENA.height / 2
 
         for index in range(additional_enemies):
             offset_index = index - (additional_enemies - 1) / 2
             y = center_y + offset_index * 90
-            top = self.arena.y + 80
-            bottom = self.arena.y + self.arena.height - 28
+            top = ARENA.y + 80
+            bottom = ARENA.y + ARENA.height - 28
             y = min(bottom, max(top, y))
             self._spawn_enemy(y)
 
@@ -226,11 +226,27 @@ class GameScreen(Screen):
     def handle_input(self):
         # Screen-level inputs (in-game controls are handled in ECS)
         super().handle_input()
+        dx = int(
+            rl.is_key_down(rl.KeyboardKey.KEY_D)
+            or rl.is_key_down(rl.KeyboardKey.KEY_RIGHT)
+        ) - int(
+            rl.is_key_down(rl.KeyboardKey.KEY_A)
+            or rl.is_key_down(rl.KeyboardKey.KEY_LEFT)
+        )
+        dy = int(
+            rl.is_key_down(rl.KeyboardKey.KEY_S)
+            or rl.is_key_down(rl.KeyboardKey.KEY_DOWN)
+        ) - int(
+            rl.is_key_down(rl.KeyboardKey.KEY_W)
+            or rl.is_key_down(rl.KeyboardKey.KEY_UP)
+        )
+        self.movement.player_direction = (dx, dy)
         if self.result is not None:
             if rl.is_key_pressed(rl.KeyboardKey.KEY_R):
                 self._build_world() # Reset
             return
         if rl.is_key_pressed(rl.KeyboardKey.KEY_E):
+            self.movement.player_direction = (0, 0)
             self.screen_stack.push(PauseScreen(self.screen_stack))
 
     def update(self):
@@ -257,8 +273,10 @@ class GameScreen(Screen):
     def _end(self, message):
         self.result = message
         rounds_survived = max(0, self.round - 1)
-        total_food = wallet.collected_food + wallet.stored_food
-        food_collected = max(0, total_food - self.food_starting_balance)
+        food_collected = max(
+            wallet.run_stored,
+            wallet.stored_food - self.food_starting_balance,
+        )
         self.screen_stack.push(
             GameOverScreen(
                 self.screen_stack,
@@ -273,7 +291,8 @@ class GameScreen(Screen):
         self._end(message)
 
     def render(self):
-        rl.clear_background(rl.BLACK)
+        if rl.is_window_ready():
+            rl.clear_background(rl.BLACK)
         # rl.draw_rectangle_gradient_v(
         #     0, 0,
         #     rl.get_screen_width(),
@@ -282,19 +301,36 @@ class GameScreen(Screen):
         #     rl.BROWN
         # )
 
-        self.world.render()
+        if rl.is_window_ready():
+            self.world.render()
+        else:
+            draw_swarm_hud(self.world)
+            self.battle_system.draw(self.world)
 
         rl.draw_text(
             f"Round: {self.round}",
             16, 60, 20, rl.YELLOW,
         )
+
         rl.draw_text(
             f"Collected Food: {wallet.collected_food}",
             16, 86, 20, rl.YELLOW,
         )
+
+        # Carried food amount is now represented by FoodDrop on the controlled swarm
+        carried = 0
+        for behavior, food_drop in self.world.query(SwarmBehaviorType, FoodDrop):
+            if behavior == SwarmBehaviorType.KEYBOARD_CONTROL:
+                carried = food_drop.amount
+                break
+
+        rl.draw_text(
+            f"Carried: {carried}",
+            16, 112, 20, rl.YELLOW,
+        )
         rl.draw_text(
             f"Stored Food: {wallet.stored_food}",
-            16, 110, 20, rl.YELLOW,
+            16, 138, 20, rl.GOLD,
         )
 
          # Display the selected difficulty during gameplay.
@@ -311,11 +347,11 @@ class GameScreen(Screen):
 class ArenaSystem(System):
     GRID = 64
 
-    def __init__(self, bounds: rl.Rectangle):
-        self.bounds = bounds
+    def __init__(self, TRAVERSABLE: rl.Rectangle):
+        self.TRAVERSABLE = TRAVERSABLE
 
     def draw(self, world):
-        r = self.bounds
+        r = self.TRAVERSABLE
         v = view_rect(world)
         rl.draw_rectangle_rec(r, rl.DARKGRAY)
         # Draw grid
