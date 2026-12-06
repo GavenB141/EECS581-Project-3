@@ -3,15 +3,13 @@ Name: battle.py
 Description: Battle system
 Author: Cooper Fish, Gaven Behrends
 Created: 11.10.2026
-Updated: 12.5.2026
-latest update: Projectile/derived stats implementation
+Updated: 12.6.2026
+latest update: Rebalance DOTs
 '''
 
 import math
 import random
-from dataclasses import dataclass, field
-
-import pyray as rl
+from dataclasses import dataclass
 
 from bug_stats import BUG_STATS, FIRE, ICE, NORMAL, POISON, attack_reach, swarm_radius
 from common import Position
@@ -27,7 +25,7 @@ PROJECTILE_DELAY_SPREAD = 0.3
 # Statuses
 ON_FIRE, FREEZING, POISONED = "on_fire", "freezing", "poisoned"
 
-TICK_TIME = 5.0
+TICK_TIME = 1.0
 FIRE_DOT = 5
 POISON_DOT = 3
 FREEZE_SLOW = 0.5
@@ -68,6 +66,7 @@ class Health:
         self.state = NORMAL
         self.tick_timer = 0.0
         self.dot_damage = 0
+        self.status_time_left = 5.0
 
     @property
     def bugs(self):
@@ -125,13 +124,20 @@ class BattleSystem(System):
         self.shots: list[Shot] = []
 
     def run(self, world, dt):
-        # Tick DOTs
+        # Tick status
         for (hp,) in world.query(Health):
+            # Negative DOT time means unlimited
+            hp.status_time_left = max(0, hp.status_time_left - dt)
             if hp.state in (ON_FIRE, POISONED):
                 hp.tick_timer -= dt
                 if hp.tick_timer <= 0:
                     hp.bugs = max(0, hp.bugs - hp.dot_damage)
                     hp.tick_timer += TICK_TIME
+                    # Let DOT states get one last tick in before removing
+                    if hp.status_time_left == 0:
+                        hp.state = NORMAL
+            elif hp.status_time_left == 0:
+                hp.state = NORMAL
 
         # Land shots
         for shot in self.shots:
@@ -272,13 +278,13 @@ class BattleSystem(System):
             fire_dot = difficulty_settings.scale_damage(fire_dot)
             poison_dot = difficulty_settings.scale_damage(poison_dot)
 
-        # poison applies damage over time
-        if effect == POISON:
-            self._apply(hp, POISONED, poison_dot)
-            return
-
         # apply direct attack damage
         hp.bugs = max(0, hp.bugs - damage)
+
+        # poison applies damage over time
+        if effect == POISON:
+            self._apply(hp, POISONED, poison_dot, 5.0)
+            return
 
         if hp.state == POISONED:
             return
@@ -297,8 +303,11 @@ class BattleSystem(System):
             else:
                 self._apply(hp, FREEZING, 0) 
 
-    def _apply(self, hp, state, dot):
-        if hp.state != state:
-            hp.tick_timer = TICK_TIME
-            hp.state = state
-            hp.dot_damage = dot
+    def _apply(self, hp, state, dot, duration=-1):
+        if hp.state == state:
+            hp.dot_damage = max(hp.dot_damage, dot)
+            return
+        hp.tick_timer = TICK_TIME
+        hp.state = state
+        hp.dot_damage = dot
+        hp.status_time_left = duration
