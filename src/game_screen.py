@@ -15,7 +15,6 @@ import pyray as rl
 
 from battle import (
     NORMAL,
-    Attack,
     BattleSystem,
     FoodDrop,
     Health,
@@ -122,12 +121,11 @@ class GameScreen(Screen):
             200,
             behavior = SwarmBehaviorType.KEYBOARD_CONTROL
         )
-        self.world.add(main_swarm, Attack())
         self.world.add(main_swarm, CameraFollow())
         self._spawn_enemy(center_y)
                 
     def _spawn_enemy(self, y):
-        enemy = spawn_swarm(
+        spawn_swarm(
             self.world,
             ARENA.x + ARENA.width * 3 / 4,
             y,
@@ -135,7 +133,6 @@ class GameScreen(Screen):
             100,
             SwarmBehaviorType.CHASE
         )
-        self.world.add(enemy, Attack())
 
     def _start_next_round(self):
         """Add 1-2 enemy swarms and place the new wave around the arena."""

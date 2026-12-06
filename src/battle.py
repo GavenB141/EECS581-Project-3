@@ -100,14 +100,6 @@ class HiveHealth:
         self.max_hp = max_hp
         self.current = max_hp
 
-class Attack:
-    def __init__(self, damage=10, attack_range=70, cooldown=1.0):
-        self.damage = damage
-        self.range = attack_range
-        self.attack_range = attack_range
-        self.cooldown = cooldown
-        self.timer = 0.0
-
 class AttackTimers:
     def __init__(self):
         self.left: dict[str, float] = {}
@@ -180,8 +172,6 @@ class BattleSystem(System):
                     hp.state = NORMAL
                 self._launch_attack(pos, hp, kind, team.name == Team.AI, *target)
 
-        self._run_attacks(world, dt)
-
         # Drop food for dead swarms before they are deleted.
         from food import CarryingFood, spawn_food, wallet
         for entity, pos, team, hp, drop in world.query(
@@ -199,16 +189,6 @@ class BattleSystem(System):
         for e in dead:
             world.delete_entity(Entity(e))
 
-    def draw(self, world):
-        for position, team, attack in world.query(Position, Team, Attack):
-            color = rl.SKYBLUE if team.name == Team.PLAYER else rl.ORANGE
-            rl.draw_circle_lines(
-                int(position.x),
-                int(position.y),
-                attack.range,
-                color,
-            )
-
     def _find_target(self, world, pos, team, hp, kind):
         """Nearest enemy within the reach of this bug kind"""
         nearest = None
@@ -220,11 +200,15 @@ class BattleSystem(System):
             if dist <= attack_reach(kind,hp.bugs,o_hp.bugs) and dist < nearest_dist:
                 nearest = (o_pos, o_hp, False)
                 nearest_dist = dist
-        for o_pos, o_team, o_hp in world.query(Position, Team, HiveHealth):
+        from hive import Hive  # local import
+        for o_pos, o_team, hive, o_hp in world.query(Position, Team, Hive, HiveHealth):
             if o_team.name == team.name or o_hp.current <= 0:
                 continue
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
-            if dist <= attack_reach(kind, hp.bugs, o_hp.current) and dist < nearest_dist:
+            # attack_reach assumes two swarms for computing radii.
+            # compute using the hive radius directly instead
+            hive_reach = swarm_radius(hp.bugs) + hive.radius + BUG_STATS[kind].range
+            if dist <= hive_reach and dist < nearest_dist:
                 nearest = (o_pos, o_hp, True)
                 nearest_dist = dist
         return nearest
@@ -273,32 +257,6 @@ class BattleSystem(System):
             if self.projectiles is not None:
                 # Visually fire projectile
                 self.projectiles.fire(start, end, flight_time, kind, delay)
-
-    def _run_attacks(self, world, dt):
-        for position, team, health, attack in world.query(
-            Position, Team, Health, Attack
-        ):
-            if health.bugs <= 0:
-                continue
-            attack.timer = max(0.0, attack.timer - dt)
-            if attack.timer > 0:
-                continue
-            for hive_position, hive_team, hive_health in world.query(
-                Position, Team, HiveHealth
-            ):
-                if hive_team.name == team.name or hive_health.current <= 0:
-                    continue
-                distance = math.hypot(
-                    hive_position.x - position.x,
-                    hive_position.y - position.y,
-                )
-                if distance <= attack.range:
-                    damage = attack.damage
-                    if team.name == Team.AI:
-                        damage = difficulty_settings.scale_damage(damage)
-                    self._hit_hive(hive_health, damage)
-                    attack.timer = attack.cooldown
-                    break
 
     @staticmethod
     def _hit_hive(health, damage):
