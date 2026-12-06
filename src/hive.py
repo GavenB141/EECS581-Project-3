@@ -25,8 +25,11 @@ class Hive:
     def generate(self, round_number, growth_level=0):
         from battle import DEFAULT_MIX, split_bugs
 
-        amount = (4 + 2 * growth_level) * round_number
-        generated = split_bugs(amount, DEFAULT_MIX)
+        generated = {kind: 2 * round_number for kind in BUG_TYPES}
+        if growth_level > 0:
+            bonus = split_bugs(2 * growth_level * round_number, DEFAULT_MIX)
+            for kind, count in bonus.items():
+                generated[kind] += count
         for kind, count in generated.items():
             self.bug_stock[kind] += count
 

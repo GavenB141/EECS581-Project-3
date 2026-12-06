@@ -142,6 +142,7 @@ class GameScreen(Screen):
         additional_enemies = random.randint(1, 2)
         self.enemy_swarm_count += additional_enemies
         self._heal_player_for_round()
+        self._generate_hive_stock()
         center_y = ARENA.y + ARENA.height / 2
 
         for index in range(additional_enemies):
@@ -312,12 +313,6 @@ class GameScreen(Screen):
             16, 60, 20, rl.YELLOW,
         )
 
-        rl.draw_text(
-            f"Collected Food: {wallet.collected_food}",
-            16, 86, 20, rl.YELLOW,
-        )
-
-        # Carried food amount is now represented by FoodDrop on the controlled swarm
         carried = 0
         for behavior, food_drop in self.world.query(SwarmBehaviorType, FoodDrop):
             if behavior == SwarmBehaviorType.KEYBOARD_CONTROL:
@@ -326,11 +321,11 @@ class GameScreen(Screen):
 
         rl.draw_text(
             f"Carried: {carried}",
-            16, 112, 20, rl.YELLOW,
+            16, 86, 20, rl.YELLOW,
         )
         rl.draw_text(
             f"Stored Food: {wallet.stored_food}",
-            16, 138, 20, rl.GOLD,
+            16, 112, 20, rl.GOLD,
         )
 
          # Display the selected difficulty during gameplay.

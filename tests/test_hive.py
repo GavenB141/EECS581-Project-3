@@ -32,13 +32,17 @@ class HiveTest(unittest.TestCase):
         first_round_stock = sum(self.hive.bug_stock.values())
         self.hive.generate(2)
 
-        self.assertEqual(first_round_stock, 4)
-        self.assertEqual(sum(self.hive.bug_stock.values()), 12)
+        self.assertEqual(first_round_stock, 8)
+        self.assertEqual(sum(self.hive.bug_stock.values()), 24)
+        self.assertEqual(
+            self.hive.bug_stock,
+            {"biter": 6, "burner": 6, "chiller": 6, "spitter": 6},
+        )
 
     def test_hive_growth_upgrade_increases_round_production(self):
         self.hive.generate(1, growth_level=1)
 
-        self.assertEqual(sum(self.hive.bug_stock.values()), 6)
+        self.assertEqual(sum(self.hive.bug_stock.values()), 10)
 
     def test_hive_growth_can_be_purchased_with_food(self):
         growth = get_upgrade_tree().hive_growth
@@ -190,7 +194,7 @@ class HiveTest(unittest.TestCase):
         self.assertEqual(health.counts["burner"], 1)
         self.assertEqual(behavior, SwarmBehaviorType.IDLE)
         self.assertEqual(self.hive.bug_stock["biter"], 1)
-        self.assertEqual(self.hive.bug_stock["burner"], 0)
+        self.assertEqual(self.hive.bug_stock["burner"], 1)
         self.assertIsNone(manager.open_hive)
 
     def test_counter_adjustment_cannot_exceed_available_stock(self):
@@ -326,7 +330,41 @@ class HiveTest(unittest.TestCase):
         hives = list(game.world.query(Team, Hive))
         self.assertEqual(len(hives), 2)
         player_hive = next(hive for team, hive in hives if team.name == Team.PLAYER)
-        self.assertEqual(sum(player_hive.bug_stock.values()), 4)
+        self.assertEqual(
+            player_hive.bug_stock,
+            {"biter": 2, "burner": 2, "chiller": 2, "spitter": 2},
+        )
+
+    def test_next_round_adds_two_bugs_per_type_for_each_round(self):
+        growth = get_upgrade_tree().hive_growth
+        previous_level = growth.level
+        try:
+            growth.level = 0
+            with (
+                patch.object(rl, "get_screen_width", return_value=800),
+                patch.object(rl, "get_screen_height", return_value=600),
+            ):
+                game = GameScreen(Stack())
+            player_hive = next(
+                hive
+                for team, hive in game.world.query(Team, Hive)
+                if team.name == Team.PLAYER
+            )
+            previous_stock = dict(player_hive.bug_stock)
+            game.round = 2
+
+            with patch("game_screen.random.randint", return_value=1):
+                game._start_next_round()
+
+            self.assertEqual(
+                {
+                    kind: count - previous_stock[kind]
+                    for kind, count in player_hive.bug_stock.items()
+                },
+                {"biter": 4, "burner": 4, "chiller": 4, "spitter": 4},
+            )
+        finally:
+            growth.level = previous_level
 
     def test_destroyed_enemy_hive_is_captured_and_rewards_food(self):
         previous_collected = game_wallet.collected_food
@@ -371,7 +409,7 @@ class HiveTest(unittest.TestCase):
         self.assertEqual(captured_health.current, captured_health.max_hp)
         self.assertEqual(
             sum(captured_hive.bug_stock.values()),
-            4 + 2 * get_upgrade_tree().hive_growth.level,
+            8 + 2 * get_upgrade_tree().hive_growth.level,
         )
 
         hives = list(game.world.query(Entity, Position, Team, Hive, HiveHealth))

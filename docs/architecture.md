@@ -86,19 +86,17 @@ Defines combat data, team identity, swarm and hive health, attack properties, st
 
 * `HiveHealth`
   * `__init__` - Stores maximum and current hive durability.
-  * `damage` - Subtracts damage while preventing durability from becoming negative.
 
 * `Attack`
-  * `__init__` - Stores damage, attack type, range, cooldown, cooldown timer, and whether elemental targeting is smart.
-
-* `choose_attack_type` - Chooses an attack element based on the swarm's bug types and the target's status effects.
+  * `__init__` - Stores direct hive damage, attack range, and cooldown state.
 
 * `FoodDrop`
   * `__init__` - Stores the collected-food reward an enemy swarm gives when defeated.
 
 * `BattleSystem`
-  * `__init__` - Stores the shared wallet used for enemy-swarm food rewards.
-  * `run` - Advances status-effect timers, moves attackers through opposing swarms and hives, pays enemy defeat rewards, and deletes defeated swarms.
+  * `__init__` - Stores the optional projectile renderer and active shots.
+  * `run` - Advances status effects and projectile timers, attacks opposing swarms and hives, drops carried food on defeat, and deletes defeated swarms.
+  * `draw` - Draws configured attack ranges.
   * `_hit` - Applies a direct hit, difficulty-scaled enemy damage, elemental effects, curing, and fire or poison state changes.
   * `_apply` - Initializes or updates a swarm's status effect and damage-over-time timer.
 
@@ -114,14 +112,14 @@ Implements swarm movement behaviors, targeting, merging, and food carrying.
 * `HoldPoint`
   * `__init__` - Stores the world position where a hold behavior waits.
 
-* `SwarmBehaviorType` - Enumerates idle, chase, hold, keyboard-control, and carry-food behavior modes.
+* `SwarmBehaviorType` - Enumerates idle, chase, hold, keyboard-control, and gather behavior modes.
 
 * `SwarmBehaviorSystem`
-  * `run` - Resolves idle, chase, hold, carry-food, and keyboard behaviors for matching swarms.
+  * `run` - Resolves idle, chase, hold, gather, and keyboard behaviors for matching swarms.
   * `_idle` - Keeps idle swarms still or moving toward nearby friendly swarms and merges overlapping idle swarms.
   * `_chase` - Prioritizes opposing live swarms, then opposing live hives, and assigns a safe chase velocity.
   * `_hold` - Creates or retrieves a hold point and moves toward it unless an enemy enters the hold notice range.
-  * `_carry_food` - Finds and reserves nearby food, slows while carrying it, and routes the carried entity toward the nearest matching-team hive.
+  * `_gather` - Finds nearby food, carries it with the swarm, and returns it to a hive.
   * `_keyboard` - Converts current keyboard direction keys into normalized player movement velocity.
 
 * `merge_swarms` - Copies bug counts and particles from a merging swarm into a destination swarm, increases maximum bug count, and deletes the merged entity.
@@ -172,12 +170,12 @@ Renders swarms as animated bug particles and draws their health and attack-range
 Handles food pickups, carried food, persistent food balances, deposits, and random food spawning.
 
 * `Wallet`
-  * `__init__` - Initializes separate Collected Food and Stored Food balances.
-  * `food` getter/setter - Provides backward compatibility by exposing Stored Food through the old `food` property.
+  * `__init__` - Initializes separate Collected Food and Stored Food balances and a per-run stored-food total.
+  * `stored` and `food` getter/setters - Expose Stored Food through compatible property names.
   * `add` - Adds a reward to Collected Food.
   * `collect` - Increases Collected Food.
   * `store` - Increases Stored Food directly.
-  * `deposit` - Moves up to an amount of Collected Food into Stored Food.
+  * `deposit` - Banks a swarm's carried `FoodDrop` or moves an explicit amount from Collected Food into Stored Food.
   * `spend` - Subtracts Stored Food only when the balance is sufficient.
 
 * `Food`
@@ -200,8 +198,12 @@ Handles food pickups, carried food, persistent food balances, deposits, and rand
 Defines hive components, hive rendering, hive stock, popup controls, hive capture indicators, and nearby-hive interactions.
 
 * `Hive`
-  * `__init__` - Initializes an empty stock counter for each bug type.
-  * `generate` - Adds round-scaled bug stock, with additional stock from the Hive Growth upgrade.
+  * `__init__` - Sets hive radius and initializes an empty stock counter for each bug type.
+  * `generate` - Adds two bugs of each type per round number, plus any Hive Growth bonus.
+
+* `HiveSystem`
+  * `run` - Deposits carried food from living player swarms that reach a living player hive.
+  * `draw` - Displays a temporary stored-food notification.
 
 * `HiveRenderSystem`
   * `draw` - Renders hive bodies, team outlines, labels, and separate hive-health bars.
@@ -237,7 +239,7 @@ Builds and updates the main arena, rounds, captures defeated hives, and renders 
   * `_spawn_enemy` - Creates an AI chase swarm with enemy attack, health, and food-drop properties.
   * `_start_next_round` - Adds one or two enemy swarms, heals and generates stock for player hives, and selects positions for the new wave.
   * `_spawn_hive` - Creates a hive entity with position, team, stock, and hive-health components.
-  * `_generate_hive_stock` - Generates round-scaled bug stock at living player hives based on the Hive Growth upgrade.
+  * `_generate_hive_stock` - Adds two bugs of each type per round number to each living player hive, plus any Hive Growth bonus.
   * `_capture_destroyed_enemy_hives` - Converts each zero-health AI hive into a full-health player hive, generates captured-hive stock, awards 25 Collected Food, and creates a separated replacement AI hive.
   * `_random_enemy_hive_position` - Randomly searches the arena for a replacement hive position that stays separated from existing hives.
   * `_heal_player_for_round` - Heals player swarms by the Round Recovery percentage and restores their normal status.
@@ -409,6 +411,7 @@ Tests hive production, health, food, popup controls, upgrades, capture, position
   * `test_hive_popup_opens_upgrades_and_returns_to_game` - Checks popup upgrade navigation.
   * `test_key_four_selects_carry_food_behavior` - Checks carry-food keyboard selection.
   * `test_game_screen_starts_with_player_and_ai_hives` - Checks initial hives and stock.
+  * `test_next_round_adds_two_bugs_per_type_for_each_round` - Checks per-type stock generation at round transitions.
   * `test_destroyed_enemy_hive_is_captured_and_rewards_food` - Checks capture, stock, replacement position, health, and 25-food reward.
   * `test_hive_indicator_draws_an_arrow_toward_player_hive` - Checks hive-direction rendering.
   * `test_moving_a_player_swarm_over_hive_opens_its_menu` - Checks proximity-triggered popup behavior.

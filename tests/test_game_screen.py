@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pyray as rl
 
-from battle import Attack, Health, Position, Team
+from battle import Attack, FoodDrop, Health, Position, Team
 from food import FoodSystem, wallet
 from main import BattleGameScreen, GameScreen
 from stack_screen import Button, PauseScreen, Stack, TitleScreen
@@ -11,6 +11,7 @@ from upgrade_tree import get_upgrade_tree
 from options import WINDOW_SIZES, WindowSettings, window_settings
 from options import OptionsScreen
 from hive import Hive
+from swarm_behavior import SwarmBehaviorType
 from world import Entity
 
 
@@ -97,18 +98,29 @@ class GameScreenTest(unittest.TestCase):
         self.assertIn("Rounds survived: 2", displayed_text)
         self.assertIn("Food collected: 9", displayed_text)
 
-    def test_game_screen_displays_both_food_balances(self):
+    def test_game_screen_displays_carried_and_stored_food(self):
+        controlled_swarm = next(
+            entity
+            for entity, behavior in self.game.world.query(
+                Entity, SwarmBehaviorType
+            )
+            if behavior == SwarmBehaviorType.KEYBOARD_CONTROL
+        )
+        self.game.world.add(controlled_swarm, FoodDrop(7))
+
         with (
             patch.object(self.game.world, "render"),
             patch.object(rl, "clear_background"),
             patch.object(rl, "draw_text") as draw_text,
             patch.object(rl, "draw_rectangle_rec"),
             patch.object(rl, "draw_rectangle_lines_ex"),
+            patch.object(rl, "draw_circle_lines"),
         ):
             self.game.render()
 
         displayed_text = [call.args[0] for call in draw_text.call_args_list]
-        self.assertIn(f"Collected Food: {wallet.collected_food}", displayed_text)
+        self.assertIn("Carried: 7", displayed_text)
+        self.assertNotIn(f"Collected Food: {wallet.collected_food}", displayed_text)
         self.assertIn(f"Stored Food: {wallet.stored_food}", displayed_text)
 
     def test_pause_button_is_below_food_counters(self):
