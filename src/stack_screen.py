@@ -135,8 +135,8 @@ class PauseScreen(Screen):
     def __init__(self, screen_stack):
         super().__init__(screen_stack)
         button_width = 220
-        button_x = (rl.get_screen_width() - button_width) // 2
-        panel_y = (rl.get_screen_height() - 300) // 2
+        button_x = (800 - button_width) // 2
+        panel_y = (600 - 300) // 2
         button_y = panel_y + 85
         resume_btn = Button("Resume Game", screen_stack.pop, button_x, button_y, button_width, 46)
         menu_btn = Button(
@@ -149,7 +149,9 @@ class PauseScreen(Screen):
         )
         upgrade_btn = Button(
             "Upgrades",
-            lambda: screen_stack.push(UpgradeScreen(screen_stack)),
+            lambda: screen_stack.push(
+                UpgradeScreen(screen_stack, return_to_previous=True)
+            ),
             button_x,
             button_y + 120,
             button_width,
@@ -164,6 +166,8 @@ class PauseScreen(Screen):
 
         screen_width = rl.get_screen_width()
         screen_height = rl.get_screen_height()
+        scale_x = screen_width / 800
+        scale_y = screen_height / 600
         rl.draw_rectangle(
             0,
             0,
@@ -173,17 +177,24 @@ class PauseScreen(Screen):
         )
 
         panel = rl.Rectangle(
-            (screen_width - 300) / 2,
-            (screen_height - 300) / 2,
-            300,
-            300,
+            (screen_width - 300 * scale_x) / 2,
+            (screen_height - 300 * scale_y) / 2,
+            300 * scale_x,
+            300 * scale_y,
         )
         rl.draw_rectangle_rec(panel, rl.Color(45, 45, 45, 245))
         rl.draw_rectangle_lines_ex(panel, 2, rl.LIGHTGRAY)
 
         title = "Paused"
-        title_x = (screen_width - rl.measure_text(title, 30)) // 2
-        rl.draw_text(title, title_x, int(panel.y + 26), 30, rl.WHITE)
+        title_size = round(30 * min(scale_x, scale_y))
+        title_x = (screen_width - rl.measure_text(title, title_size)) // 2
+        rl.draw_text(
+            title,
+            title_x,
+            int(panel.y + 26 * scale_y),
+            title_size,
+            rl.WHITE,
+        )
         super().render()
 
 class GameOverScreen(Screen):
@@ -248,28 +259,49 @@ class GameOverScreen(Screen):
         super().render()
 
 class UpgradeScreen(Screen):
-    def __init__(self, screen_stack):
+    def __init__(self, screen_stack, return_to_previous=False):
         super().__init__(screen_stack) # Enables inheritence from Screen
-        menu_btn = Button(
-            "Return to Menu",
-            lambda: screen_stack.reset_to(TitleScreen(screen_stack)),
-            300, 500, 200, 50
-        )
+        if return_to_previous:
+            menu_btn = Button(
+                "Return to Game",
+                screen_stack.pop,
+                300, 500, 200, 50
+            )
+        else:
+            menu_btn = Button(
+                "Return to Menu",
+                lambda: screen_stack.reset_to(TitleScreen(screen_stack)),
+                300, 500, 200, 50
+            )
         purchase_btn = Button(
             "Buy Round Recovery",
             self._purchase_round_recovery,
             300, 180, 200, 50
         )
-        self.buttons = [purchase_btn, menu_btn]
+        hive_growth_btn = Button(
+            "Buy Hive Growth",
+            self._purchase_hive_growth,
+            300, 240, 200, 50
+        )
+        self.buttons = [purchase_btn, hive_growth_btn, menu_btn]
 
     def _purchase_round_recovery(self):
         from food import wallet
         from upgrade_tree import get_upgrade_tree
 
         recovery = get_upgrade_tree().round_recovery
-        purchased, remaining = recovery.purchase(wallet.food)
+        purchased, remaining = recovery.purchase(wallet.stored_food)
         if purchased:
-            wallet.food = remaining
+            wallet.stored_food = remaining
+
+    def _purchase_hive_growth(self):
+        from food import wallet
+        from upgrade_tree import get_upgrade_tree
+
+        growth = get_upgrade_tree().hive_growth
+        purchased, remaining = growth.purchase(wallet.stored_food)
+        if purchased:
+            wallet.stored_food = remaining
 
 
     def render(self):
@@ -286,6 +318,7 @@ class UpgradeScreen(Screen):
         from upgrade_tree import get_upgrade_tree
         from food import wallet
         recovery = get_upgrade_tree().round_recovery
+        growth = get_upgrade_tree().hive_growth
         if recovery.is_maxed():
             status = "Round Recovery: Max level"
         else:
@@ -293,12 +326,23 @@ class UpgradeScreen(Screen):
                 f"Round Recovery: Lv. {recovery.level}/{recovery.max_level} "
                 f"(Cost: {recovery.get_cost()})"
             )
-        rl.draw_text(status, 220, 250, 20, rl.WHITE)
+        rl.draw_text(status, 220, 320, 20, rl.WHITE)
         rl.draw_text(
             f"Round heal: {get_upgrade_tree().round_heal_percent():g}%",
-            220, 280, 20, rl.WHITE
+            220, 350, 20, rl.WHITE
         )
-        rl.draw_text(f"Food: {wallet.food}", 220, 310, 20, rl.YELLOW)
+        growth_status = (
+            "Hive Growth: Max level"
+            if growth.is_maxed()
+            else (
+                f"Hive Growth: Lv. {growth.level}/{growth.max_level} "
+                f"(Cost: {growth.get_cost()})"
+            )
+        )
+        rl.draw_text(growth_status, 220, 380, 20, rl.WHITE)
+        rl.draw_text(
+            f"Stored Food: {wallet.stored_food}", 220, 410, 20, rl.YELLOW
+        )
 
         # 3. Call super().render() to draw the buttons on top of everything else
         super().render()

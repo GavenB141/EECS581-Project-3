@@ -10,7 +10,7 @@ this sprint, taking creative liberties is encouraged.
 
 ## Remaining Requirements
 
-- [ ] Player hive that stores food and produces bugs
+- [x] Player hive that stores food and produces bugs
 - [ ] Rival colonies with territory
 - [ ] Upgrade tree UI
 - [ ] Upgrades unlockable through progression
@@ -34,3 +34,5 @@ this sprint, taking creative liberties is encouraged.
 | Date | Item | Hours |
 | :--- | :--- | ---:  |
 | 11.29.2026 | Round scaling and recovery and Options screen reorganization | 1 |
+| 12.05.2026 | Hive System Implimentation | 2.5 |
+| 12.06.2026 | Improved Documentation | 1 |

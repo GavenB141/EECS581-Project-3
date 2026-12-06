@@ -4,12 +4,14 @@ from unittest.mock import patch
 import pyray as rl
 
 from battle import Attack, Health, Position, Team
-from food import wallet
+from food import FoodSystem, wallet
 from main import BattleGameScreen, GameScreen
 from stack_screen import Button, PauseScreen, Stack, TitleScreen
 from upgrade_tree import get_upgrade_tree
-from options import window_settings
+from options import WINDOW_SIZES, WindowSettings, window_settings
 from options import OptionsScreen
+from hive import Hive
+from world import Entity
 
 
 class GameScreenTest(unittest.TestCase):
@@ -54,8 +56,18 @@ class GameScreenTest(unittest.TestCase):
         self.assertEqual(self.game.movement.player_direction, (0, 0))
 
     def test_idle_player_loses_and_can_restart(self):
-        for _ in range(600):
+        for team, health in self.game.world.query(Team, Health):
+            if team.name == Team.PLAYER:
+                health.bugs = 0
+
+        with (
+            patch.object(rl, "is_key_down", return_value=False),
+            patch.object(rl, "is_key_pressed", return_value=False),
+            patch.object(rl, "get_mouse_position", return_value=rl.Vector2(0, 0)),
+            patch.object(rl, "is_mouse_button_pressed", return_value=False),
+        ):
             self.game.update()
+
         self.assertEqual(self.game.result, "Game over")
         self.assertNotIn(Team.PLAYER, self.survivors())
 
@@ -84,6 +96,59 @@ class GameScreenTest(unittest.TestCase):
         displayed_text = [call.args[0] for call in draw_text.call_args_list]
         self.assertIn("Rounds survived: 2", displayed_text)
         self.assertIn("Food collected: 9", displayed_text)
+
+    def test_game_screen_displays_both_food_balances(self):
+        with (
+            patch.object(self.game.world, "render"),
+            patch.object(rl, "clear_background"),
+            patch.object(rl, "draw_text") as draw_text,
+            patch.object(rl, "draw_rectangle_rec"),
+            patch.object(rl, "draw_rectangle_lines_ex"),
+        ):
+            self.game.render()
+
+        displayed_text = [call.args[0] for call in draw_text.call_args_list]
+        self.assertIn(f"Collected Food: {wallet.collected_food}", displayed_text)
+        self.assertIn(f"Stored Food: {wallet.stored_food}", displayed_text)
+
+    def test_pause_button_is_below_food_counters(self):
+        pause_button = self.game.buttons[0]
+        pause_button.update_layout()
+
+        self.assertGreaterEqual(pause_button.rec.y, 130)
+
+    def test_hive_menu_pauses_world_logic_until_closed(self):
+        player_hive = next(
+            entity
+            for entity, team, _ in self.game.world.query(Entity, Team, Hive)
+            if team.name == Team.PLAYER
+        )
+        self.game.hive_management.open_hive = player_hive
+        food_system = next(
+            system
+            for system in self.game.world._systems
+            if isinstance(system, FoodSystem)
+        )
+        food_system.timer = 2
+        with (
+            patch.object(rl, "get_mouse_position", return_value=rl.Vector2(0, 0)),
+            patch.object(rl, "is_mouse_button_pressed", return_value=False),
+            patch.object(rl, "is_mouse_button_down", return_value=False),
+            patch.object(rl, "is_key_down", return_value=False),
+            patch.object(rl, "is_key_pressed", return_value=False),
+        ):
+            self.game.update()
+        self.assertEqual(food_system.timer, 2)
+
+        with (
+            patch.object(rl, "get_mouse_position", return_value=rl.Vector2(0, 0)),
+            patch.object(rl, "is_mouse_button_pressed", return_value=True),
+            patch.object(rl, "is_mouse_button_down", return_value=False),
+            patch.object(rl, "is_key_down", return_value=False),
+            patch.object(rl, "is_key_pressed", return_value=False),
+        ):
+            self.game.update()
+        self.assertLess(food_system.timer, 2)
 
     def test_defeating_enemy_advances_round_without_game_over(self):
         player_health = next(
@@ -136,9 +201,22 @@ class GameScreenTest(unittest.TestCase):
             with patch.object(rl, "set_window_size") as set_window_size:
                 from options import resize_window
                 resize_window(3)
-                set_window_size.assert_called_once_with(1120, 840)
+                set_window_size.assert_called_once_with(1680, 1260)
         finally:
             window_settings.index = original_index
+
+    def test_default_window_presets_are_fifty_percent_larger(self):
+        self.assertEqual(
+            WINDOW_SIZES,
+            (
+                (960, 720),
+                (1200, 900),
+                (1440, 1080),
+                (1680, 1260),
+                (1920, 1440),
+            ),
+        )
+        self.assertEqual(WindowSettings().size, (1200, 900))
 
     def test_buttons_reposition_when_window_is_resized(self):
         title_button = self.game.buttons[0]

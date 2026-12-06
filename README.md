@@ -1,9 +1,28 @@
 # EECS581-Project-3
 
-Bug Game is a desktop game with one player swarm and one AI swarm. Use WASD or
-the arrow keys to move. Your swarm attacks automatically when the AI gets close.
-Defeat each enemy to advance the round; the game ends when your swarm loses all
-its health. Press R after a loss to restart.
+Bug Game is a desktop game with player and AI swarms. Use WASD or the arrow keys
+to move the selected swarm. Press 1-4 to choose its behavior after it is
+deselected with Tab: idle, chase, hold, or carry food. Your swarms attack
+automatically when enemies get close. Defeat each wave to advance the round;
+the game ends when your swarms lose all their health. Press R after a loss to
+restart.
+
+Player hives generate 4 bugs per round number, distributed across bug types;
+each Hive Growth upgrade level adds 2 bugs per round number. Click a player hive
+or move a swarm over it to choose bugs from its stock and create an idle swarm;
+hold a counter button to adjust it faster, or use Max to select all available
+bugs of a type. The hive menu pauses game simulation while it is open. Player
+swarms collect food on contact in any behavior; returning a swarm to a player
+hive deposits unbanked food, while carrying swarms can deliver food directly.
+Collected Food and Stored Food are shown on the game screen and in the hive
+menu. The hive menu provides a shortcut to upgrades and returns to the game
+when closed. Stored Food funds upgrades. Hives can be damaged; their health
+bars show remaining durability.
+Destroying an enemy hive captures it for the player, awards 25 Collected Food,
+and creates a replacement enemy hive at a separated random location.
+
+The default window is 1200 x 900. The Screen Size option offers five presets
+from 960 x 720 to 1920 x 1440.
 
 ## Run the game
 

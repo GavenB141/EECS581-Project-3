@@ -4,17 +4,17 @@ from difficulty import difficulty_settings
 
 # Window presets keep the game layout predictable instead of allowing arbitrary sizes.
 WINDOW_SIZES = (
-    (640, 480),
-    (800, 600),
     (960, 720),
-    (1120, 840),
-    (1280, 960),
+    (1200, 900),
+    (1440, 1080),
+    (1680, 1260),
+    (1920, 1440),
 )
 
 
 class WindowSettings:
     def __init__(self):
-        # The default 800x600 window is the middle preset.
+        # The default 1200x900 window is the middle preset.
         self.index = 1
 
     @property

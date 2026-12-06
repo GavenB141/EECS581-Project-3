@@ -91,6 +91,17 @@ class Health:
     def current(self, value):
         self.bugs = value
 
+
+class HiveHealth:
+    """Durability for a hive, separate from a swarm's bug-count health."""
+    def __init__(self, max_hp=500):
+        self.max_hp = max_hp
+        self.current = max_hp
+
+    def damage(self, amount):
+        self.current = max(0, self.current - amount)
+
+
 class Attack:
     def __init__(self, damage=10, type=NORMAL, attack_range=70, cooldown=0.5,
                  smart=True):
@@ -136,6 +147,7 @@ class BattleSystem(System):
             atk.timer = max(0.0, atk.timer - dt * speed)
             if hp.bugs <= 0 or atk.timer > 0:
                 continue
+            attacked_swarm = False
             for o_pos, o_team, o_hp in world.query(Position, Team, Health):
                 if o_team.name != team.name and o_hp.bugs > 0:
                     if math.hypot(o_pos.x - pos.x, o_pos.y - pos.y) <= atk.range:
@@ -146,7 +158,25 @@ class BattleSystem(System):
                         is_enemy = team.name == Team.AI
                         self._hit(o_hp,atk,is_enemy) 
                         atk.timer = atk.cooldown
+                        attacked_swarm = True
                         break
+            if attacked_swarm:
+                continue
+            for hive_pos, hive_team, hive_health in world.query(
+                Position, Team, HiveHealth
+            ):
+                if hive_team.name == team.name or hive_health.current <= 0:
+                    continue
+                if math.hypot(
+                    hive_pos.x - pos.x, hive_pos.y - pos.y
+                ) > atk.range:
+                    continue
+                damage = atk.damage
+                if team.name == Team.AI:
+                    damage = difficulty_settings.scale_damage(damage)
+                hive_health.damage(damage)
+                atk.timer = atk.cooldown
+                break
 
         # Pay out food for dead enemies before they are deleted.
         if self.wallet is not None:

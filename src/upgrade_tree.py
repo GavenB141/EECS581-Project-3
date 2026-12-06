@@ -44,6 +44,7 @@ class upgrade_tree:
     def __init__(self):
         self.root = None
         self.round_recovery = None
+        self.hive_growth = None
 
     def build_tree(self):
         root = upgrade("Attack Speed", 3, 10, 1.2, None)
@@ -55,6 +56,7 @@ class upgrade_tree:
         self.round_recovery = max_health.add_child(
             upgrade("Round Recovery", 5, 20, 1.35, max_health)
         )
+        self.hive_growth = upgrade("Hive Growth", 5, 25, 1.5, None)
         self.round_heal = self.round_recovery
         return self
 

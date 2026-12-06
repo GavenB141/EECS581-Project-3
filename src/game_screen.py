@@ -9,27 +9,34 @@ Revised: 12.3.2025
 Last update: Add SwarmManagementSystem
 '''
 
+import math
 import random
 
 import pyray as rl
 
-from battle import NORMAL, Attack, BattleSystem, Health, Team
+from battle import NORMAL, Attack, BattleSystem, Health, HiveHealth, Team
 from common import (
     Camera,
     CameraFinishSystem,
     CameraFollow,
     CameraSetupSystem,
     MovementSystem,
+    Position,
     view_rect,
 )
 from difficulty import difficulty_settings
 from food import FoodSystem, wallet
+from hive import Hive, HiveManagementSystem, HiveRenderSystem
 from stack_screen import Button, GameOverScreen, PauseScreen, Screen
 from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem, spawn_swarm
 from swarm_renderer import SwarmRenderSystem
 from upgrade_tree import get_upgrade_tree
-from world import System, World
+from world import Entity, System, World
+
+
+HIVE_CAPTURE_FOOD_REWARD = 25
+HIVE_RESPAWN_MIN_DISTANCE = Hive.RADIUS * 4
 
 
 class GameScreen(Screen):
@@ -40,7 +47,7 @@ class GameScreen(Screen):
         pause_btn = Button(
             "||",
             lambda: screen_stack.push(PauseScreen(screen_stack)),
-            86, 40, 50, 40
+            16, 140, 50, 40
         )
         self.buttons = [pause_btn]
 
@@ -55,7 +62,9 @@ class GameScreen(Screen):
         self.enemy_swarm_count = 1
         self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
-        self.food_starting_balance = wallet.food
+        self.food_starting_balance = (
+            wallet.collected_food + wallet.stored_food
+        )
         self.world = World()
 
         bounds = (
@@ -67,6 +76,7 @@ class GameScreen(Screen):
         
         self.world.register_system(CameraSetupSystem())
         self.world.register_system(ArenaSystem(self.arena))
+        self.world.register_system(HiveRenderSystem())
         # SwarmBehaviorSystem determines how the swarms are going to move
         self.world.register_system(SwarmBehaviorSystem())
         # Move everything next so battle/food logic uses updated positions
@@ -77,13 +87,23 @@ class GameScreen(Screen):
         self.world.register_system(SwarmRenderSystem(rl.get_screen_width(),
                                                      rl.get_screen_height()))
         self.world.register_system(CameraFinishSystem())
+        self.hive_management = HiveManagementSystem(wallet, self.screen_stack)
+        self.world.register_system(self.hive_management)
         # SwarmManagementSystem may draw UI so it goes after camera finishes
         self.world.register_system(SwarmManagementSystem())
 
         camera_e = self.world.create_entity()
         self.world.add(camera_e, Camera())
-        # Spawn initial bugs
         center_y = self.arena.y + self.arena.height / 2
+        self._spawn_hive(
+            self.arena.x + self.arena.width / 4, center_y, Team.PLAYER
+        )
+        self._spawn_hive(
+            self.arena.x + self.arena.width * 3 / 4, center_y, Team.AI
+        )
+        self._generate_hive_stock()
+
+        # Spawn initial bugs
         main_swarm = spawn_swarm(
             self.world,
             self.arena.x + self.arena.width / 4,
@@ -121,6 +141,7 @@ class GameScreen(Screen):
         additional_enemies = random.randint(1, 2)
         self.enemy_swarm_count += additional_enemies
         self._heal_player_for_round()
+        self._generate_hive_stock()
         center_y = self.arena.y + self.arena.height / 2
 
         for index in range(additional_enemies):
@@ -130,6 +151,68 @@ class GameScreen(Screen):
             bottom = self.arena.y + self.arena.height - 28
             y = min(bottom, max(top, y))
             self._spawn_enemy(y)
+
+    def _spawn_hive(self, x, y, team):
+        entity = self.world.create_entity()
+        self.world.add(entity, Position(x, y))
+        self.world.add(entity, Team(team))
+        self.world.add(entity, Hive())
+        self.world.add(entity, HiveHealth())
+
+    def _generate_hive_stock(self):
+        growth = get_upgrade_tree().hive_growth
+        growth_level = growth.level if growth is not None else 0
+        for team, hive, health in self.world.query(Team, Hive, HiveHealth):
+            if team.name == Team.PLAYER and health.current > 0:
+                hive.generate(self.round, growth_level)
+
+    def _capture_destroyed_enemy_hives(self):
+        destroyed_hives = [
+            (entity, team)
+            for entity, _, team, _, health in self.world.query(
+                Entity, Position, Team, Hive, HiveHealth
+            )
+            if team.name == Team.AI and health.current <= 0
+        ]
+        if not destroyed_hives:
+            return
+
+        growth = get_upgrade_tree().hive_growth
+        growth_level = growth.level if growth is not None else 0
+        for entity, team in destroyed_hives:
+            enemy_position = self._random_enemy_hive_position()
+            team.name = Team.PLAYER
+
+            captured_hive = Hive()
+            captured_hive.generate(self.round, growth_level)
+            self.world.add(entity, captured_hive)
+            self.world.add(entity, HiveHealth())
+            wallet.add(HIVE_CAPTURE_FOOD_REWARD)
+            self._spawn_hive(enemy_position[0], enemy_position[1], Team.AI)
+
+    def _random_enemy_hive_position(self):
+        left = self.arena.x + Hive.RADIUS + 16
+        right = self.arena.x + self.arena.width - Hive.RADIUS - 16
+        top = self.arena.y + Hive.RADIUS + 16
+        bottom = self.arena.y + self.arena.height - Hive.RADIUS - 16
+        existing_hives = [
+            position
+            for position, _, _, _ in self.world.query(
+                Position, Team, Hive, HiveHealth
+            )
+        ]
+
+        for _ in range(100):
+            x = random.uniform(left, right)
+            y = random.uniform(top, bottom)
+            if all(
+                math.hypot(x - hive.x, y - hive.y)
+                >= HIVE_RESPAWN_MIN_DISTANCE
+                for hive in existing_hives
+            ):
+                return x, y
+
+        raise RuntimeError("Could not find a separated location for an enemy hive")
 
     def _heal_player_for_round(self):
         heal_percent = get_upgrade_tree().round_heal_percent()
@@ -154,8 +237,17 @@ class GameScreen(Screen):
         if self.result is not None:
             return
 
-        self.world.update(rl.get_frame_time())
-        teams = {team.name for (team,) in self.world.query(Team)}
+        dt = rl.get_frame_time()
+        self.hive_management.handle_input(self.world, dt)
+        if self.hive_management.open_hive is not None:
+            return
+
+        self.world.update(dt)
+        self._capture_destroyed_enemy_hives()
+        teams = {
+            team.name
+            for team, _ in self.world.query(Team, Health)
+        }
         if Team.PLAYER not in teams:
             self._end("Game over")
         elif Team.AI not in teams:
@@ -165,7 +257,8 @@ class GameScreen(Screen):
     def _end(self, message):
         self.result = message
         rounds_survived = max(0, self.round - 1)
-        food_collected = max(0, wallet.food - self.food_starting_balance)
+        total_food = wallet.collected_food + wallet.stored_food
+        food_collected = max(0, total_food - self.food_starting_balance)
         self.screen_stack.push(
             GameOverScreen(
                 self.screen_stack,
@@ -196,8 +289,12 @@ class GameScreen(Screen):
             16, 60, 20, rl.YELLOW,
         )
         rl.draw_text(
-            f"Food: {wallet.food}",
+            f"Collected Food: {wallet.collected_food}",
             16, 86, 20, rl.YELLOW,
+        )
+        rl.draw_text(
+            f"Stored Food: {wallet.stored_food}",
+            16, 110, 20, rl.YELLOW,
         )
 
          # Display the selected difficulty during gameplay.

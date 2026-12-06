@@ -50,6 +50,8 @@ class SwarmManagementSystem(System):
             self.ordered_behavior = SwarmBehaviorType.CHASE
         elif rl.is_key_pressed(rl.KeyboardKey.KEY_THREE):
             self.ordered_behavior = SwarmBehaviorType.HOLD
+        elif rl.is_key_pressed(rl.KeyboardKey.KEY_FOUR):
+            self.ordered_behavior = SwarmBehaviorType.CARRY_FOOD
 
     def _cycle_selection(self, world: World):
         """Switch to the next swarm when tab is pressed"""
@@ -136,7 +138,8 @@ class SwarmManagementSystem(System):
                 BEHAVIOR_COLORS = {
                     SwarmBehaviorType.IDLE: rl.LIGHTGRAY,
                     SwarmBehaviorType.CHASE: rl.ORANGE,
-                    SwarmBehaviorType.HOLD: rl.YELLOW
+                    SwarmBehaviorType.HOLD: rl.YELLOW,
+                    SwarmBehaviorType.CARRY_FOOD: rl.SKYBLUE,
                 }
                 rl.draw_rectangle(draw_x, 0, width, 40, BEHAVIOR_COLORS[behavior])
             else:
@@ -160,13 +163,14 @@ class SwarmManagementSystem(System):
         
 
 def spawn_swarm(world: World, x, y, team, speed=200,
-                attack=None, behavior=SwarmBehaviorType.IDLE):
+                attack=None, behavior=SwarmBehaviorType.IDLE, mix=None,
+                bugs=100):
     entity = world.create_entity()
     world.add(entity, Position(x, y))
     world.add(entity, Velocity())
     world.add(entity, Team(team))
     world.add(entity, Movement(speed))
-    world.add(entity, Health())
+    world.add(entity, Health(bugs=bugs, mix=mix))
     world.add(entity, Attack() if attack is None else attack)
     world.add(entity, behavior)
     # only enemies give food when they die

@@ -13,8 +13,10 @@ from enum import Enum
 import numpy as np
 import pyray as rl
 
-from battle import Attack, Health, Team
+from battle import Attack, Health, HiveHealth, Team
 from common import Position, Velocity
+from food import CarryingFood, Food
+from hive import Hive
 from swarm_renderer import SwarmParticles, swarm_radius
 from world import Entity, System, World
 
@@ -39,6 +41,7 @@ class SwarmBehaviorType(Enum):
     IDLE = 1
     CHASE = 2
     HOLD = 3
+    CARRY_FOOD = 4
 
 
 class SwarmBehaviorSystem(System):
@@ -46,6 +49,7 @@ class SwarmBehaviorSystem(System):
         self._idle(world, dt)
         self._chase(world, dt)
         self._hold(world, dt)
+        self._carry_food(world)
         self._keyboard(world, dt)
 
     def _idle(self, world, dt):
@@ -108,25 +112,44 @@ class SwarmBehaviorSystem(System):
             # Wait by default
             velocity.x = 0
             velocity.y = 0
-            # Look for nearest opposing swarm
+            # Prefer opposing swarms, then attack a hive if none remain.
             target = None
             target_distance = math.inf
-            for other_position, other_team in world.query(Position, Team):
-                if other_team.name == team.name:
+            for other_position, other_team, other_health in world.query(
+                Position, Team, Health
+            ):
+                if other_team.name == team.name or other_health.bugs <= 0:
                     continue
                 distance = math.hypot(other_position.x - position.x, other_position.y - position.y)
                 if distance < target_distance:
                     target_distance = distance
                     target = other_position
             if target is None:
+                for other_position, other_team, other_health in world.query(
+                    Position, Team, HiveHealth
+                ):
+                    if (
+                        other_team.name == team.name
+                        or other_health.current <= 0
+                    ):
+                        continue
+                    distance = math.hypot(
+                        other_position.x - position.x,
+                        other_position.y - position.y,
+                    )
+                    if distance < target_distance:
+                        target_distance = distance
+                        target = other_position
+            if target is None:
                 continue
             # Set velocity to chase
             stop_distance = attack.range * 0.8
             dx = target.x - position.x
             dy = target.y - position.y
-            step = min(movement.speed, target_distance - stop_distance)
-            velocity.x = dx * step / target_distance
-            velocity.y = dy * step / target_distance
+            if target_distance > 1e-6:
+                step = max(0.0, min(movement.speed, target_distance - stop_distance))
+                velocity.x = dx * step / target_distance
+                velocity.y = dy * step / target_distance
 
     def _hold(self, world, dt):
         for (e, position, velocity, movement, behavior, attack, team, health) in world.query(
@@ -171,6 +194,89 @@ class SwarmBehaviorSystem(System):
             step = max(0.0, target_distance - stop_distance)
             velocity.x = dx * step / target_distance
             velocity.y = dy * step / target_distance
+
+    def _carry_food(self, world):
+        food_query = world.query(Entity, Position, Food)
+        foods = {
+            Entity(entity): position
+            for entity, position, _ in food_query
+        } if food_query is not None else {}
+        carrying_query = world.query(CarryingFood)
+        reserved = (
+            {carrying.food_entity for (carrying,) in carrying_query}
+            if carrying_query is not None
+            else set()
+        )
+        hives_by_team = {}
+        hive_query = world.query(Position, Team, Hive, HiveHealth)
+        if hive_query is not None:
+            for position, team, _, health in hive_query:
+                if health.current > 0:
+                    hives_by_team.setdefault(team.name, []).append(position)
+
+        for entity, position, velocity, movement, team, behavior, health in world.query(
+            Entity, Position, Velocity, Movement, Team, SwarmBehaviorType, Health
+        ):
+            if behavior != SwarmBehaviorType.CARRY_FOOD:
+                if world.get(entity, CarryingFood) is not None:
+                    world.remove(entity, CarryingFood)
+                continue
+
+            velocity.x = 0
+            velocity.y = 0
+            matching_hives = hives_by_team.get(team.name, [])
+            if not matching_hives:
+                continue
+            hive = min(
+                matching_hives,
+                key=lambda target: math.hypot(
+                    target.x - position.x, target.y - position.y
+                ),
+            )
+
+            carrying = world.get(entity, CarryingFood)
+            food_position = (
+                foods.get(carrying.food_entity)
+                if isinstance(carrying, CarryingFood)
+                else None
+            )
+            if isinstance(carrying, CarryingFood) and food_position is None:
+                world.remove(entity, CarryingFood)
+                carrying = None
+
+            if carrying is None:
+                target_id = None
+                target_distance = math.inf
+                for food_id, candidate in foods.items():
+                    if food_id in reserved:
+                        continue
+                    distance = math.hypot(
+                        candidate.x - position.x, candidate.y - position.y
+                    )
+                    if distance < target_distance:
+                        target_id = food_id
+                        target_distance = distance
+                        food_position = candidate
+                if target_id is None or food_position is None:
+                    continue
+                if target_distance <= swarm_radius(health.bugs) + 7:
+                    world.add(entity, CarryingFood(target_id))
+                    reserved.add(target_id)
+                    carrying = CarryingFood(target_id)
+                else:
+                    hive = food_position
+            else:
+                food_position = foods.get(carrying.food_entity)
+
+            if food_position is None:
+                continue
+            dx = hive.x - position.x
+            dy = hive.y - position.y
+            distance = math.hypot(dx, dy)
+            if distance > 1e-6:
+                speed = movement.speed * 0.5
+                velocity.x = dx * speed / distance
+                velocity.y = dy * speed / distance
             
     def _keyboard(self, world, dt):
         for (velocity, movement, behavior, health) in world.query(
