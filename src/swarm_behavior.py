@@ -3,7 +3,7 @@ Name: swarm_behavior.py
 Description: Components and systems for resolving swarm interactions.
 Author: Anthony Tran, Gaven Behrends
 Created: 11.10.2026
-Revised: 12.5.2026
+Revised: 12.6.2026
 Last update: GATHER behavior
 '''
 import math
@@ -36,7 +36,6 @@ class SwarmBehaviorType(Enum):
     CHASE = 2
     HOLD = 3
     GATHER = 4
-    CARRY_FOOD = 4
 
 
 class HoldPoint:
@@ -260,8 +259,9 @@ class SwarmBehaviorSystem(System):
             else:
                 search_for = Food
             # Find nearest
-            for (pos, _) in world.query(Position, search_for):
-                if search_for == Food and pos in targeted_food[team.name]:
+            for (o_id, pos, _) in world.query(Entity, Position, search_for):
+                if (search_for == Food and pos in targeted_food[team.name]
+                ) or search_for == Hive and world.get(o_id, Team).name != team.name:
                     continue
                 dist = math.hypot(pos.x - position.x, pos.y - position.y)
                 if dist < target_dist:

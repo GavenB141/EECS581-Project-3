@@ -3,15 +3,14 @@ from unittest.mock import patch
 
 import pyray as rl
 
-from battle import Attack, FoodDrop, Health, Position, Team
+from battle import FoodDrop, Health, Position, Team
 from food import FoodSystem, wallet
-from main import BattleGameScreen, GameScreen
-from stack_screen import Button, PauseScreen, Stack, TitleScreen
-from upgrade_tree import get_upgrade_tree
-from options import WINDOW_SIZES, WindowSettings, window_settings
-from options import OptionsScreen
 from hive import Hive
+from main import GameScreen
+from options import WINDOW_SIZES, OptionsScreen, WindowSettings, window_settings
+from stack_screen import Button, PauseScreen, Stack, TitleScreen
 from swarm_behavior import SwarmBehaviorType
+from upgrade_tree import get_upgrade_tree
 from world import Entity
 
 
