@@ -7,6 +7,7 @@ import pyray as rl
 
 from battle import Health, HiveHealth, Team
 from common import Position
+from difficulty import difficulty_settings
 from enemy_colonies import (
     ATTACK_RATIO,
     SPAWN_AT,
@@ -176,17 +177,47 @@ class EnemyHiveRoundTest(unittest.TestCase):
             if team.name == Team.AI
         ]
 
-    def test_early_rounds_add_one_enemy_hive(self):
-        self.game._start_next_round()
+    def _add_player_hives(self, count):
+        for i in range(count):
+            self.game._spawn_hive(400 + 200 * i, 300, Team.PLAYER)
 
-        self.assertEqual(self.game.round, 2)
-        self.assertEqual(len(self._ai_hives()), 2)
+    def _start_round(self, mode):
+        with patch.object(difficulty_settings, "mode", mode):
+            self.game._start_next_round()
 
-    def test_round_four_adds_two_enemy_hives(self):
-        self.game.round = 3
-        self.game._start_next_round()
+    def test_round_start_matches_enemy_hives_to_player_hives(self):
+        # 4 player hives; Easy 0.5, Normal 0.75, Hard 1.0
+        for mode, expected in (("Easy", 2), ("Normal", 3), ("Hard", 4)):
+            with self.subTest(mode=mode):
+                self.setUp()
+                self._add_player_hives(3)
+                for hp, team in self.game.world.query(HiveHealth, Team):
+                    if team.name == Team.AI:
+                        hp.current = 0  # the enemy hive was just taken
+                self._start_round(mode)
+                live_ai = [
+                    hp for hp, team in self.game.world.query(HiveHealth, Team)
+                    if team.name == Team.AI and hp.current > 0
+                ]
+                self.assertEqual(len(live_ai), expected)
 
-        self.assertEqual(len(self._ai_hives()), 3)
+    def test_existing_enemy_hives_count_toward_target(self):
+        self._add_player_hives(3)  # 4 player hives, 1 enemy hive alive
+        self._start_round("Hard")
+
+        self.assertEqual(len(self._ai_hives()), 4)  # only 3 new ones
+
+    def test_at_least_one_enemy_hive_after_round_start(self):
+        for hp, team in self.game.world.query(HiveHealth, Team):
+            if team.name == Team.AI:
+                hp.current = 0
+        self._start_round("Easy")  # round(1 * 0.5) = 0
+
+        live_ai = [
+            hp for hp, team in self.game.world.query(HiveHealth, Team)
+            if team.name == Team.AI and hp.current > 0
+        ]
+        self.assertEqual(len(live_ai), 1)
 
     def test_new_hive_kinds_unlock_by_round(self):
         for round_number in range(1, 8):

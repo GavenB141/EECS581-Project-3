@@ -253,10 +253,10 @@ class GameScreen(Screen):
         ]
         player_hive_count = hive_teams.count(Team.PLAYER)
         enemy_hive_count = hive_teams.count(Team.AI)
-        target = max(1, round(player_hive_count *
-                              HIVE_RATIO[difficulty_settings.mode]))
+        target = max(1, math.floor(0.5 + player_hive_count *
+                                   HIVE_RATIO[difficulty_settings.mode]))
         # Spawn hives
-        for _ in range(target):
+        for _ in range(target - enemy_hive_count):
             kind = BUG_TYPES[random.randint(0, allowed_types - 1)]
             enemy_position = self._random_enemy_hive_position()
             self._spawn_hive(enemy_position[0], enemy_position[1], Team.AI, kind=kind)

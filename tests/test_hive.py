@@ -6,6 +6,7 @@ import pyray as rl
 from battle import AttackTimers, BattleSystem, FoodDrop, Health, HiveHealth, Team
 from bug_stats import BUG_STATS
 from common import Camera, MovementSystem, Position, Velocity
+from difficulty import difficulty_settings
 from food import CarryingFood, Food, FoodSystem, Wallet, spawn_food
 from food import wallet as game_wallet
 from game_screen import GameScreen
@@ -380,6 +381,7 @@ class HiveTest(unittest.TestCase):
             patch.object(rl, "is_key_down", return_value=False),
             patch.object(rl, "is_key_pressed", return_value=False),
             patch("game_screen.random.uniform", side_effect=[1500, 500]),
+            patch.object(difficulty_settings, "mode", "Easy"),  # 2 player hives -> 1 new enemy hive
         ):
             game.update()
 
