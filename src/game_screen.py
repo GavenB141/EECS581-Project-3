@@ -6,7 +6,7 @@ Description: Main gameplay loop. The GameScreen class in this file is a
 Authors: Gaven Behrends, Sakthi
 Created: 10.27.2026
 Revised: 12.6.2026
-Last update: Hive-base progression
+Last update: Hive-based progression and toggle stats window
 '''
 import math
 import random
@@ -37,7 +37,14 @@ from common import (
 from difficulty import difficulty_settings
 from enemy_colonies import TERRITORY, ColonySystem
 from food import FoodSystem, wallet
-from hive import BUG_TYPES, Hive, HiveManagementSystem, HiveRenderSystem, HiveSystem
+from hive import (
+    BUG_TYPES,
+    Hive,
+    HiveManagementSystem,
+    HiveRenderSystem,
+    HiveSystem,
+    hive_gen_rate,
+)
 from options import display_settings
 from projectile_renderer import ProjectileRenderSystem
 from stack_screen import Button, GameOverScreen, PauseScreen, Screen
@@ -60,11 +67,6 @@ HUD_PAUSE_BUTTON_WIDTH = 50
 HUD_PAUSE_BUTTON_HEIGHT = 40
 
 
-class PlayerMovementInput:
-    def __init__(self):
-        self.player_direction = (0, 0)
-
-
 class GameScreen(Screen):
     def __init__(self, screen_stack):
         super().__init__(screen_stack)
@@ -80,6 +82,7 @@ class GameScreen(Screen):
         )
         self.pause_button = pause_btn
         self.buttons = [pause_btn]
+        self.show_stats = True
 
         self._build_world()
 
@@ -120,7 +123,12 @@ class GameScreen(Screen):
             ("chiller", "Chiller"),
             ("spitter", "Spitter"),
         )
-        lines = ["Player Stats"]
+        lines = ["Player Stats | [T] to toggle"]
+        if rl.is_key_pressed(rl.KeyboardKey.KEY_T):
+            self.show_stats = not self.show_stats
+        if not self.show_stats:
+            return lines
+
         lines.extend(
             (
                 f"{name} damage: "
@@ -128,6 +136,7 @@ class GameScreen(Screen):
                 "per attack"
             )
             for kind, name in damage_types
+            if kind in selected_health.counts and selected_health.counts[kind] > 0
         )
 
         burn_damage, burn_duration = self.battle_system.get_effect_stats(FIRE)
@@ -135,20 +144,26 @@ class GameScreen(Screen):
         poison_damage, poison_duration = self.battle_system.get_effect_stats(
             POISON
         )
+
+        if ("burner" in selected_health.counts and
+                selected_health.counts["burner"] > 0):
+            lines.append(f"Burn: {burn_damage} damage/s for {burn_duration:g}s")
+        if ("chiller" in selected_health.counts and
+                selected_health.counts["chiller"] > 0):
+            lines.append(f"Freeze: {(1 - FREEZE_SLOW) * 100:g}% attack slow "
+                     f"for {freeze_duration:g}s")
+        if ("spitter" in selected_health.counts and
+                selected_health.counts["spitter"] > 0):
+            lines.append(f"Poison: {poison_damage} damage/s "
+                         f"for {poison_duration:g}s")
         lines.extend(
             (
-                f"Burn: {burn_damage} damage/s for {burn_duration:g}s",
-                f"Freeze: {(1 - FREEZE_SLOW) * 100:g}% attack slow ",
-                f"for {freeze_duration:g}s",
-                f"Poison: {poison_damage} damage/s for {poison_duration:g}s",
-                f"Swarm health: {selected_health.bugs}/",
-                f"{selected_health.max_hp}",
-                "Health regeneration: ",
-                f"{tree.health_regeneration.level * HEALTH_REGENERATION_PER_LEVEL:g} ",
-                "bugs/s",
+                f"Swarm size: {selected_health.bugs}",
+                ("Health regeneration: "
+                f"{tree.health_regeneration.level * HEALTH_REGENERATION_PER_LEVEL:g}"
+                "bugs/s"),
                 f"Round heal: {tree.round_heal_percent():g}% max health",
-                f"Hive growth: +{2 * tree.hive_growth.level} bugs ",
-                "per round number",
+                f"Hive growth: +{hive_gen_rate(Team.PLAYER, self.round)} bugs/s",
             )
         )
         return lines
@@ -170,7 +185,6 @@ class GameScreen(Screen):
         self.round = 1
         self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
-        self.movement = PlayerMovementInput()
         self.food_starting_balance = wallet.collected_food + wallet.stored_food
         wallet.start_run()
         self.world = World()
@@ -310,27 +324,11 @@ class GameScreen(Screen):
         # Screen-level inputs (in-game controls are handled in ECS)
         self._update_pause_button_layout()
         super().handle_input()
-        dx = int(
-            rl.is_key_down(rl.KeyboardKey.KEY_D)
-            or rl.is_key_down(rl.KeyboardKey.KEY_RIGHT)
-        ) - int(
-            rl.is_key_down(rl.KeyboardKey.KEY_A)
-            or rl.is_key_down(rl.KeyboardKey.KEY_LEFT)
-        )
-        dy = int(
-            rl.is_key_down(rl.KeyboardKey.KEY_S)
-            or rl.is_key_down(rl.KeyboardKey.KEY_DOWN)
-        ) - int(
-            rl.is_key_down(rl.KeyboardKey.KEY_W)
-            or rl.is_key_down(rl.KeyboardKey.KEY_UP)
-        )
-        self.movement.player_direction = (dx, dy)
         if self.result is not None:
             if rl.is_key_pressed(rl.KeyboardKey.KEY_R):
                 self._build_world() # Reset
             return
         if rl.is_key_pressed(rl.KeyboardKey.KEY_E):
-            self.movement.player_direction = (0, 0)
             self.screen_stack.push(PauseScreen(self.screen_stack))
 
     def update(self):
