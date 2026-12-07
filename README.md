@@ -28,6 +28,7 @@ Your hives will generate bugs over time. To use these bugs, you must withdraw th
 from your hive. Food you bring back to your hive can be spent on upgrades. You can
 find upgrades from the pause screen or the hive menu.
 
+Swarms will battle automatically when near an opponent.
 Each round, new enemy hives appear which may produce new bug types. Enemy hives
 also produce new bugs continuously. You must figure out how to grow your
 swarms efficiently enough to prevent your hives from being overwhelmed. Consider
