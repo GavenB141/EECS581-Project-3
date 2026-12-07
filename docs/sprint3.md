@@ -53,4 +53,10 @@ this sprint, taking creative liberties is encouraged.
 | 12.5.2026 | Hive System Started | 1.5 |
 | 12.5.2026 | Stored Food Implemented | 0.5 |
 
+## Ashton Spencer
+| Date | Item | Hours |
+| :--- | :--- | ---:  |
+| 12.6.2026 | Upgrades Implemented and Fixed | 3 |
+
+
 
