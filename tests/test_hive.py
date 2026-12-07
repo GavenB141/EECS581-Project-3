@@ -249,7 +249,9 @@ class HiveTest(unittest.TestCase):
         self.assertEqual(manager.selection["biter"], 2)
 
     def test_max_button_selects_all_available_bugs_of_each_type(self):
-        manager = HiveManagementSystem(Wallet())
+        wallet = Wallet()
+        wallet.stored_food = 30  # exactly enough for all stock
+        manager = HiveManagementSystem(wallet)
         manager.open_hive = self.hive_entity
         manager.stock = {kind: index + 1 for index, kind in enumerate(self.hive.bug_stock)}
         manager.selection = {kind: 0 for kind in self.hive.bug_stock}
@@ -257,6 +259,24 @@ class HiveTest(unittest.TestCase):
         for kind, count in manager.stock.items():
             manager._adjust(("max", kind))
             self.assertEqual(manager.selection[kind], count)
+
+    def test_max_button_is_limited_by_stored_food(self):
+        wallet = Wallet()
+        wallet.stored_food = 9
+        manager = HiveManagementSystem(wallet)
+        manager.open_hive = self.hive_entity
+        manager.stock = {"biter": 10, "burner": 0, "chiller": 0, "spitter": 10}
+        manager.selection = {kind: 0 for kind in manager.stock}
+
+        manager._adjust(("max", "biter"))  # 1 food each
+        self.assertEqual(manager.selection["biter"], 9)
+
+        manager.selection["biter"] = 1
+        manager._adjust(("max", "spitter"))  # 4 food each, 8 left
+        self.assertEqual(manager.selection["spitter"], 2)
+
+        manager._adjust(("max", "biter"))  # 9 - 8 for spitters
+        self.assertEqual(manager.selection["biter"], 1)
 
     def test_hive_popup_displays_carried_and_stored_food(self):
         wallet = Wallet()
@@ -282,7 +302,7 @@ class HiveTest(unittest.TestCase):
         displayed_text = [call.args[0] for call in draw_text.call_args_list]
         self.assertIn("Carried Food: 7", displayed_text)
         self.assertIn("Stored Food: 11", displayed_text)
-        self.assertEqual(displayed_text.count("Max"), len(self.hive.bug_stock))
+        self.assertEqual(displayed_text.count("Max"), 1)  # only the hive kind; no other stock
 
     def test_hive_popup_opens_upgrades_and_returns_to_game(self):
         screen_stack = Stack()

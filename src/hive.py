@@ -244,7 +244,12 @@ class HiveManagementSystem(System):
             return
         direction, kind = button
         if direction == "max":
-            self.selection[kind] = self.stock.get(kind, 0)
+            # As many as stock and food allow, after the other selections
+            others = {k: n for k, n in self.selection.items() if k != kind}
+            budget = self.wallet.stored_food - recruitment_cost(others)
+            cost = BUG_STATS[kind].cost
+            affordable = budget // cost if cost > 0 else self.stock.get(kind, 0)
+            self.selection[kind] = max(0, min(self.stock.get(kind, 0), affordable))
         elif direction == "increase":
             self.selection[kind] = min(
                 self.stock.get(kind, 0), self.selection.get(kind, 0) + 1
@@ -395,12 +400,14 @@ class HiveManagementSystem(System):
             int(panel.x + 28), int(panel.y + 76), 16, rl.YELLOW,
         )
         for index, kind in enumerate(BUG_TYPES):
+            if hive.bug_stock.get(kind, 0) == 0 and kind != hive.kind:
+                continue
             y = panel.y + 104 + index * self.ROW_HEIGHT
             rl.draw_text(
                 f"{kind.capitalize()}: {self.selection.get(kind, 0)} / "
-                f"{hive.bug_stock.get(kind, 0)} "
+                f"{hive.bug_stock.get(kind)} "
                 f"({BUG_STATS[kind].cost} food)",
-                int(panel.x + 28), int(y + 7), 16, rl.WHITE,
+                int(panel.x + 28), int(y + 7), 16, BUG_COLORS[kind],
             )
             for x, width, label in (
                 (panel.x + 278, 34, "-"),
