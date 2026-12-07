@@ -17,7 +17,7 @@ this sprint, taking creative liberties is encouraged.
 - [x] Bug types, swarm composition, and related mechanics (e.g. combat)
 - [x] Multiple player swarms, with adjustable automated behavior
 - [x] Dynamic enemy behavior/strategy
-- [ ] Bug type "evolution"
+- [x] Bug type "evolution"
 - [x] Difficulty settings
 
 # Hours Logged
