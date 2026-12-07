@@ -466,7 +466,7 @@ class HiveManagementSystem(System):
             rl.draw_text(
                 f"{kind.capitalize()}: {self.selection.get(kind, 0)} / "
                 f"{hive.bug_stock.get(kind, 0)}",
-                int(panel.x + 28), int(y + 7), 16, BUG_COLORS[kind],
+                int(panel.x + 28), int(y + 7), 20, BUG_COLORS[kind],
             )
             for x, width, label in (
                 (panel.x + 278, 34, "-"),

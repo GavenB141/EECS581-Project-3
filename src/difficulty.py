@@ -13,9 +13,9 @@ DIFFICULTIES = {
 }
 
 GENERATION_MULTIPLIERS = {
-    "Easy": 0.8,
+    "Easy": 0.7,
     "Normal": 1.0,
-    "Hard": 1.1
+    "Hard": 1.4
 }
 
 

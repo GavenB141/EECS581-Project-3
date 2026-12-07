@@ -242,12 +242,21 @@ class GameScreen(Screen):
         self.hive_system.round_number = self.round
         self._heal_player_for_round()
 
-        num_hives = 1
         allowed_types = min(len(BUG_TYPES), self.round // 2 + 1)
-        
-        if self.round >= 4 and self.round % 2 == 0:
-            num_hives += 1
-        for i in range(num_hives):
+
+        # Choose how many enemy hives to spawn
+        # Ratio of enemy/player hives
+        HIVE_RATIO = {"Easy": 0.5, "Normal": 0.75, "Hard": 1.0}
+        hive_teams = [
+            team.name for team, hp in self.world.query(Team, HiveHealth)
+            if hp.current > 0
+        ]
+        player_hive_count = hive_teams.count(Team.PLAYER)
+        enemy_hive_count = hive_teams.count(Team.AI)
+        target = max(1, round(player_hive_count *
+                              HIVE_RATIO[difficulty_settings.mode]))
+        # Spawn hives
+        for _ in range(target):
             kind = BUG_TYPES[random.randint(0, allowed_types - 1)]
             enemy_position = self._random_enemy_hive_position()
             self._spawn_hive(enemy_position[0], enemy_position[1], Team.AI, kind=kind)
