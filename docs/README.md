@@ -4,3 +4,4 @@
 - [Sprint 1 Requirements](/docs/sprint1.md)
 - [Sprint 2 Requirements](/docs/sprint2.md)
 - [Sprint 3 Requirements](/docs/sprint3.md)
+- [Architecture Documentation](/docs/architecture.md)
