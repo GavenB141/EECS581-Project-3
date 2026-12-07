@@ -11,12 +11,12 @@ this sprint, taking creative liberties is encouraged.
 ## Remaining Requirements
 
 - [x] Player hive that stores food and produces bugs
-- [ ] Rival colonies with territory
-- [ ] Upgrade tree UI
-- [ ] Upgrades unlockable through progression
+- [x] Rival colonies with territory
+- [x] Upgrade tree UI
+- [x] Upgrades unlockable through progression
 - [x] Bug types, swarm composition, and related mechanics (e.g. combat)
 - [x] Multiple player swarms, with adjustable automated behavior
-- [ ] Dynamic enemy behavior/strategy
+- [x] Dynamic enemy behavior/strategy
 - [ ] Bug type "evolution"
 - [x] Difficulty settings
 
@@ -29,6 +29,8 @@ this sprint, taking creative liberties is encouraged.
 | 12.2.2026 | IDLE swarm behavior | 0.5 |
 | 12.3.2026 | Expand arena | 1 |
 | 12.3.2026 | Multiple player swarm management | 1 |
+| 12.5.2026 | Projectile system | 1 |
+| 12.6.2026 | Enemy AI and bug type progression rework | 2 |
 
 ## Jocelyn Miller
 | Date | Item | Hours |
