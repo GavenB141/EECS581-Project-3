@@ -46,3 +46,11 @@ this sprint, taking creative liberties is encouraged.
 | 12.6.2026 | Bug Movement Speed and Costs | 1.5 |
 | 12.6.2026 | Swarm Formations | 1.5 |
 | 12.6.2026 | Bug Evolution | 0.25 | 
+
+## Max Toney
+| Date | Item | Hours |
+| :--- | :--- | ---:  |
+| 12.5.2026 | Hive System Started | 1.5 |
+| 12.5.2026 | Stored Food Implemented | 0.5 |
+
+
