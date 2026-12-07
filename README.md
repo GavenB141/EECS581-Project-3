@@ -16,8 +16,14 @@ swarms collect food on contact in any behavior; returning a swarm to a player
 hive deposits unbanked food, while carrying swarms can deliver food directly.
 Collected Food and Stored Food are shown on the game screen and in the hive
 menu. The hive menu provides a shortcut to upgrades and returns to the game
-when closed. Stored Food funds upgrades. Hives can be damaged; their health
-bars show remaining durability.
+when closed. The upgrades menu shows the upgrade tree as a web; a child becomes
+available after buying at least one level of its unlocked parent. Damage
+upgrades branch by bug type, with Burn, Freeze, and Poison duration upgrades
+under their corresponding damage upgrades. Hive Growth follows Swarm Speed,
+Biter Damage follows Hive Growth, and Spitter Damage follows Round Recovery.
+Health Regeneration follows Max Health, restores 1 bug per second per level
+during combat, and unlocks Round Recovery. Stored Food funds upgrades. Hives
+can be damaged; their health bars show remaining durability.
 Destroying an enemy hive captures it for the player, awards 25 Collected Food,
 and creates a replacement enemy hive at a separated random location.
 

@@ -14,6 +14,7 @@ import random
 import pyray as rl
 
 from battle import (
+    FREEZE_SLOW,
     NORMAL,
     BattleSystem,
     FoodDrop,
@@ -21,6 +22,7 @@ from battle import (
     HiveHealth,
     Team,
 )
+from bug_stats import FIRE, ICE, POISON
 from common import (
     ARENA,
     TRAVERSABLE,
@@ -35,17 +37,27 @@ from common import (
 from difficulty import difficulty_settings
 from food import FoodSystem, wallet
 from hive import Hive, HiveManagementSystem, HiveRenderSystem, HiveSystem
+from options import display_settings
 from projectile_renderer import ProjectileRenderSystem
 from stack_screen import Button, GameOverScreen, PauseScreen, Screen
 from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem, spawn_swarm
 from swarm_renderer import SwarmRenderSystem, draw_swarm_hud
-from upgrade_tree import get_upgrade_tree
+from upgrade_tree import HEALTH_REGENERATION_PER_LEVEL, get_upgrade_tree
 from world import Entity, System, World
 
 
 HIVE_CAPTURE_FOOD_REWARD = 25
 HIVE_RESPAWN_MIN_DISTANCE = Hive.RADIUS * 4
+ENEMY_SPAWN_OFFSET = 64
+HUD_TEXT_MARGIN = 16
+HUD_MODE_Y = 60
+HUD_COUNTER_Y = (86, 112, 138)
+HUD_FONT_SIZE = 20
+HUD_PAUSE_GAP = 8
+HUD_PAUSE_Y = HUD_COUNTER_Y[-1] + HUD_FONT_SIZE + HUD_PAUSE_GAP
+HUD_PAUSE_BUTTON_WIDTH = 50
+HUD_PAUSE_BUTTON_HEIGHT = 40
 
 
 class PlayerMovementInput:
@@ -61,17 +73,103 @@ class GameScreen(Screen):
         pause_btn = Button(
             "||",
             lambda: screen_stack.push(PauseScreen(screen_stack)),
-            16, 140, 50, 40
+            800 - HUD_TEXT_MARGIN - HUD_PAUSE_BUTTON_WIDTH,
+            HUD_PAUSE_Y,
+            HUD_PAUSE_BUTTON_WIDTH,
+            HUD_PAUSE_BUTTON_HEIGHT,
         )
+        self.pause_button = pause_btn
         self.buttons = [pause_btn]
 
         self._build_world()
+
+    def _update_pause_button_layout(self):
+        scale_y = rl.get_screen_height() / 600
+        self.pause_button.base_y = HUD_PAUSE_Y / scale_y
+
+    def _player_stats_lines(self):
+        selected_health = next(
+            (
+                health
+                for team, health, behavior in self.world.query(
+                    Team, Health, SwarmBehaviorType
+                )
+                if (
+                    team.name == Team.PLAYER
+                    and behavior == SwarmBehaviorType.KEYBOARD_CONTROL
+                )
+            ),
+            None,
+        )
+        if selected_health is None:
+            selected_health = next(
+                (
+                    health
+                    for team, health in self.world.query(Team, Health)
+                    if team.name == Team.PLAYER
+                ),
+                None,
+            )
+        if selected_health is None:
+            return ["Player Stats", "No active player swarm"]
+
+        tree = get_upgrade_tree()
+        damage_types = (
+            ("biter", "Biter"),
+            ("burner", "Burner"),
+            ("chiller", "Chiller"),
+            ("spitter", "Spitter"),
+        )
+        lines = ["Player Stats"]
+        lines.extend(
+            (
+                f"{name} damage: "
+                f"{self.battle_system.get_attack_damage(selected_health, kind)} "
+                "per attack"
+            )
+            for kind, name in damage_types
+        )
+
+        burn_damage, burn_duration = self.battle_system.get_effect_stats(FIRE)
+        _, freeze_duration = self.battle_system.get_effect_stats(ICE)
+        poison_damage, poison_duration = self.battle_system.get_effect_stats(
+            POISON
+        )
+        lines.extend(
+            (
+                f"Burn: {burn_damage} damage/s for {burn_duration:g}s",
+                f"Freeze: {(1 - FREEZE_SLOW) * 100:g}% attack slow "
+                f"for {freeze_duration:g}s",
+                f"Poison: {poison_damage} damage/s for {poison_duration:g}s",
+                f"Swarm health: {selected_health.bugs}/"
+                f"{selected_health.max_hp}",
+                f"Health regeneration: "
+                f"{tree.health_regeneration.level * HEALTH_REGENERATION_PER_LEVEL:g} "
+                "bugs/s",
+                f"Round heal: {tree.round_heal_percent():g}% max health",
+                f"Hive growth: +{2 * tree.hive_growth.level} bugs "
+                "per round number",
+            )
+        )
+        return lines
+
+    def _draw_player_stats(self):
+        if not display_settings.show_player_stats:
+            return
+
+        lines = self._player_stats_lines()
+        panel = rl.Rectangle(8, 48, 360, 40 + 18 * (len(lines) - 1))
+        rl.draw_rectangle_rec(panel, rl.Color(0, 0, 0, 190))
+        rl.draw_text(lines[0], 16, 56, 18, rl.WHITE)
+        for index, line in enumerate(lines[1:]):
+            rl.draw_text(line, 16, 80 + index * 18, 14, rl.LIGHTGRAY)
 
     def _build_world(self):
         # Build world
         self.arena = ARENA
         self.round = 1
         self.enemy_swarm_count = 1
+        self.enemy_hive_spawn_count = 1
         self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
         self.movement = PlayerMovementInput()
@@ -122,12 +220,28 @@ class GameScreen(Screen):
             behavior = SwarmBehaviorType.KEYBOARD_CONTROL
         )
         self.world.add(main_swarm, CameraFollow())
-        self._spawn_enemy(center_y)
+        self._spawn_enemy()
                 
-    def _spawn_enemy(self, y):
+    def _spawn_enemy(self):
+        enemy_hives = [
+            (position, hive)
+            for position, team, hive, health in self.world.query(
+                Position, Team, Hive, HiveHealth
+            )
+            if team.name == Team.AI and health.current > 0
+        ]
+        if not enemy_hives:
+            raise RuntimeError("Cannot spawn an enemy swarm without an enemy hive")
+
+        position, hive = random.choice(enemy_hives)
+        angle = random.uniform(0, 2 * math.pi)
+        spawn_distance = hive.radius + ENEMY_SPAWN_OFFSET
+        left, top, right, bottom = TRAVERSABLE
+        x = min(right, max(left, position.x + math.cos(angle) * spawn_distance))
+        y = min(bottom, max(top, position.y + math.sin(angle) * spawn_distance))
         spawn_swarm(
             self.world,
-            ARENA.x + ARENA.width * 3 / 4,
+            x,
             y,
             Team.AI,
             100,
@@ -135,20 +249,29 @@ class GameScreen(Screen):
         )
 
     def _start_next_round(self):
-        """Add 1-2 enemy swarms and place the new wave around the arena."""
-        additional_enemies = random.randint(1, 2)
-        self.enemy_swarm_count += additional_enemies
+        """Spawn the current wave and grow its size at ten-round intervals."""
+        if self.round % 10 == 0:
+            self.enemy_swarm_count += random.randint(1, 2)
+        if self.round % 25 == 0:
+            self.enemy_hive_spawn_count += 1
+            self._ensure_enemy_hive_count()
+
         self._heal_player_for_round()
         self._generate_hive_stock()
-        center_y = ARENA.y + ARENA.height / 2
 
-        for index in range(additional_enemies):
-            offset_index = index - (additional_enemies - 1) / 2
-            y = center_y + offset_index * 90
-            top = ARENA.y + 80
-            bottom = ARENA.y + ARENA.height - 28
-            y = min(bottom, max(top, y))
-            self._spawn_enemy(y)
+        for _ in range(self.enemy_swarm_count):
+            self._spawn_enemy()
+
+    def _ensure_enemy_hive_count(self):
+        current_count = sum(
+            1
+            for team, health in self.world.query(Team, HiveHealth)
+            if team.name == Team.AI and health.current > 0
+        )
+        while current_count < self.enemy_hive_spawn_count:
+            x, y = self._random_enemy_hive_position()
+            self._spawn_hive(x, y, Team.AI)
+            current_count += 1
 
     def _spawn_hive(self, x, y, team):
         entity = self.world.create_entity()
@@ -223,6 +346,7 @@ class GameScreen(Screen):
 
     def handle_input(self):
         # Screen-level inputs (in-game controls are handled in ECS)
+        self._update_pause_button_layout()
         super().handle_input()
         dx = int(
             rl.is_key_down(rl.KeyboardKey.KEY_D)
@@ -305,35 +429,41 @@ class GameScreen(Screen):
             draw_swarm_hud(self.world)
             self.battle_system.draw(self.world)
 
-        rl.draw_text(
-            f"Round: {self.round}",
-            16, 60, 20, rl.YELLOW,
-        )
-
         carried = 0
         for behavior, food_drop in self.world.query(SwarmBehaviorType, FoodDrop):
             if behavior == SwarmBehaviorType.KEYBOARD_CONTROL:
                 carried = food_drop.amount
                 break
 
-        rl.draw_text(
-            f"Carried: {carried}",
-            16, 86, 20, rl.YELLOW,
-        )
-        rl.draw_text(
-            f"Stored Food: {wallet.stored_food}",
-            16, 112, 20, rl.GOLD,
-        )
+        screen_width = rl.get_screen_width()
+        scale_x = screen_width / 800
+        margin = HUD_TEXT_MARGIN * scale_x
 
-         # Display the selected difficulty during gameplay.
+        # Display the selected difficulty during gameplay.
         difficulty_text = f"Difficulty: {difficulty_settings.mode}"
+        difficulty_x = (
+            screen_width
+            - rl.measure_text(difficulty_text, HUD_FONT_SIZE)
+            - margin
+        )
         rl.draw_text(
             difficulty_text,
-            rl.get_screen_width() - rl.measure_text(difficulty_text, 20) - 16,
-            60,
-            20,
-            rl.WHITE
+            int(difficulty_x),
+            HUD_MODE_Y,
+            HUD_FONT_SIZE,
+            rl.WHITE,
         )
+        counters = (
+            (f"Round: {self.round}", HUD_COUNTER_Y[0], rl.YELLOW),
+            (f"Carried: {carried}", HUD_COUNTER_Y[1], rl.YELLOW),
+            (f"Stored Food: {wallet.stored_food}", HUD_COUNTER_Y[2], rl.GOLD),
+        )
+        for text, y, color in counters:
+            x = screen_width - rl.measure_text(text, HUD_FONT_SIZE) - margin
+            rl.draw_text(text, int(x), y, HUD_FONT_SIZE, color)
+
+        self._draw_player_stats()
+        self._update_pause_button_layout()
         super().render()
 
 class ArenaSystem(System):

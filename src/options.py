@@ -43,6 +43,14 @@ class WindowSettings:
 window_settings = WindowSettings()
 
 
+class DisplaySettings:
+    def __init__(self):
+        self.show_player_stats = True
+
+
+display_settings = DisplaySettings()
+
+
 def resize_window(index):
     """Apply a selected preset and update the actual Raylib window."""
     width, height = window_settings.set_index(index)
@@ -62,9 +70,9 @@ class OptionsScreen(Screen):
             "Return to Menu",
             lambda: screen_stack.reset_to(TitleScreen(screen_stack)),
             290,
-            500,
+            520,
             220,
-            50, 
+            50,
         )
         easy_btn = Button(
             "Easy",
@@ -82,14 +90,22 @@ class OptionsScreen(Screen):
             "Hard",
             lambda: difficulty_settings.set_mode("Hard"),
             490,400,140,45
-        ) 
-    
+        )
+        self.player_stats_button = Button(
+            self._player_stats_button_text(),
+            self._toggle_player_stats,
+            290,
+            460,
+            220,
+            40,
+        )
 
         self.buttons = [
             menu_btn,
             easy_btn,
             normal_btn,
-            hard_btn
+            hard_btn,
+            self.player_stats_button,
         ]
 
         self._selected_index: int = window_settings.index 
@@ -97,6 +113,15 @@ class OptionsScreen(Screen):
         # Track whether the player is dragging the custom window-size slider.
         self.dragging_slider = False
         self.slider_rect = None
+
+    @staticmethod
+    def _player_stats_button_text():
+        state = "On" if display_settings.show_player_stats else "Off"
+        return f"Player Stats: {state}"
+
+    def _toggle_player_stats(self):
+        display_settings.show_player_stats = not display_settings.show_player_stats
+        self.player_stats_button.text = self._player_stats_button_text()
 
     def handle_input(self):
         # Process the menu button and slider interaction each frame.

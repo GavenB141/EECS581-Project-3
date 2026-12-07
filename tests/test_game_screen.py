@@ -178,7 +178,7 @@ class GameScreenTest(unittest.TestCase):
             self.game.update()
 
         self.assertEqual(self.game.round, 2)
-        self.assertEqual(self.game.enemy_swarm_count, 3)
+        self.assertEqual(self.game.enemy_swarm_count, 1)
         self.assertIsNone(self.game.result)
         self.assertIs(self.stack.peek(), self.game)
         self.assertEqual(self.survivors(), {Team.PLAYER: 80, Team.AI: 100})

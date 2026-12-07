@@ -262,8 +262,38 @@ class GameOverScreen(Screen):
         super().render()
 
 class UpgradeScreen(Screen):
+    NODE_POSITIONS = {
+        "Attack Speed": (400, 310),
+        "Damage": (220, 310),
+        "Attack Range": (78, 120),
+        "Biter Damage": (720, 220),
+        "Burner Damage": (78, 320),
+        "Burn Duration": (220, 220),
+        "Chiller Damage": (78, 420),
+        "Freeze Duration": (220, 420),
+        "Spitter Damage": (580, 520),
+        "Poison Duration": (400, 420),
+        "Swarm Speed": (580, 180),
+        "Hive Growth": (720, 120),
+        "Max Health": (580, 420),
+        "Health Regeneration": (720, 400),
+        "Round Recovery": (720, 500),
+    }
+    NODE_WIDTH = 132
+    NODE_HEIGHT = 84
+    NODE_EFFECTS = {
+        "Biter Damage": "+10% damage/level",
+        "Burner Damage": "+10% damage/level",
+        "Burn Duration": "+1s status/level",
+        "Chiller Damage": "+10% damage/level",
+        "Freeze Duration": "+1s status/level",
+        "Spitter Damage": "+10% damage/level",
+        "Poison Duration": "+1s status/level",
+        "Health Regeneration": "+1 bug/s per level",
+    }
+
     def __init__(self, screen_stack, return_to_previous=False):
-        super().__init__(screen_stack) # Enables inheritence from Screen
+        super().__init__(screen_stack)
         if return_to_previous:
             menu_btn = Button(
                 "Return to Game",
@@ -276,76 +306,178 @@ class UpgradeScreen(Screen):
                 lambda: screen_stack.reset_to(TitleScreen(screen_stack)),
                 300, 500, 200, 50
             )
-        purchase_btn = Button(
-            "Buy Round Recovery",
-            self._purchase_round_recovery,
-            300, 180, 200, 50
-        )
-        hive_growth_btn = Button(
-            "Buy Hive Growth",
-            self._purchase_hive_growth,
-            300, 240, 200, 50
-        )
-        self.buttons = [purchase_btn, hive_growth_btn, menu_btn]
+        self.buttons = [menu_btn]
+
+    def _purchase_upgrade(self, upgrade):
+        from food import wallet
+
+        purchased, remaining = upgrade.purchase(wallet.stored)
+        if purchased:
+            wallet.stored = remaining
 
     def _purchase_round_recovery(self):
-        from food import wallet
         from upgrade_tree import get_upgrade_tree
 
-        recovery = get_upgrade_tree().round_recovery
-        purchased, remaining = recovery.purchase(wallet.stored)
-        if purchased:
-            wallet.stored = remaining
+        self._purchase_upgrade(get_upgrade_tree().round_recovery)
 
     def _purchase_hive_growth(self):
-        from food import wallet
         from upgrade_tree import get_upgrade_tree
 
-        growth = get_upgrade_tree().hive_growth
-        purchased, remaining = growth.purchase(wallet.stored)
-        if purchased:
-            wallet.stored = remaining
+        self._purchase_upgrade(get_upgrade_tree().hive_growth)
 
+    def _get_nodes(self):
+        from upgrade_tree import get_upgrade_tree
+
+        nodes = []
+
+        def visit(upgrade):
+            nodes.append(upgrade)
+            for child in upgrade.children:
+                visit(child)
+
+        tree = get_upgrade_tree()
+        visit(tree.root)
+        return nodes
+
+    def _node_rect(self, upgrade):
+        screen_width = rl.get_screen_width()
+        screen_height = rl.get_screen_height()
+        scale_x = screen_width / 800
+        scale_y = screen_height / 600
+        center_x, center_y = self.NODE_POSITIONS[upgrade.name]
+        width = self.NODE_WIDTH * scale_x
+        height = self.NODE_HEIGHT * scale_y
+        return rl.Rectangle(
+            center_x * scale_x - width / 2,
+            center_y * scale_y - height / 2,
+            width,
+            height,
+        )
+
+    def handle_input(self):
+        super().handle_input()
+
+        if not rl.is_mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
+            return
+
+        mouse = rl.get_mouse_position()
+        for upgrade in self._get_nodes():
+            if rl.check_collision_point_rec(mouse, self._node_rect(upgrade)):
+                self._purchase_upgrade(upgrade)
+                return
+
+    def _draw_node(self, upgrade, rect, stored_food):
+        if upgrade.is_maxed():
+            fill = rl.Color(48, 64, 87, 245)
+            border = rl.SKYBLUE
+            status = "Max level"
+        elif not upgrade.is_unlocked():
+            fill = rl.Color(43, 48, 53, 245)
+            border = rl.GRAY
+            status = f"Locked: buy {upgrade.parent.name}"
+        elif upgrade.can_purchase(stored_food):
+            fill = rl.Color(38, 95, 66, 245)
+            border = rl.LIME
+            status = f"Click to buy: {upgrade.get_cost()}"
+        else:
+            fill = rl.Color(70, 68, 43, 245)
+            border = rl.GOLD
+            status = f"Cost: {upgrade.get_cost()} food"
+
+        rl.draw_rectangle_rec(rect, fill)
+        rl.draw_rectangle_lines_ex(rect, 2, border)
+
+        scale = min(
+            rl.get_screen_width() / 800,
+            rl.get_screen_height() / 600,
+        )
+        text_x = int(rect.x + 7 * scale)
+        rl.draw_text(
+            upgrade.name,
+            text_x,
+            int(rect.y + 5 * scale),
+            max(1, round(13 * scale)),
+            rl.WHITE,
+        )
+        rl.draw_text(
+            f"Lv. {upgrade.level}/{upgrade.max_level}",
+            text_x,
+            int(rect.y + 23 * scale),
+            max(1, round(10 * scale)),
+            rl.LIGHTGRAY,
+        )
+        rl.draw_text(
+            self.NODE_EFFECTS.get(upgrade.name, ""),
+            text_x,
+            int(rect.y + 40 * scale),
+            max(1, round(9 * scale)),
+            rl.LIGHTGRAY,
+        )
+        rl.draw_text(
+            status,
+            text_x,
+            int(rect.y + 64 * scale),
+            max(1, round(8 * scale)),
+            rl.WHITE,
+        )
 
     def render(self):
-        # 1. Draw vertical gradient background from Green to Light Green
         rl.draw_rectangle_gradient_v(
-            0, 0, 
-            rl.get_screen_width(), rl.get_screen_height(), 
+            0, 0,
+            rl.get_screen_width(), rl.get_screen_height(),
             rl.DARKGREEN, rl.BROWN
         )
-        
-        # 2. Draw title text on top of the background
-        rl.draw_text("Upgrades", 280, 100, 30, rl.GREEN)
-
         from upgrade_tree import get_upgrade_tree
         from food import wallet
-        recovery = get_upgrade_tree().round_recovery
-        growth = get_upgrade_tree().hive_growth
-        if recovery.is_maxed():
-            status = "Round Recovery: Max level"
-        else:
-            status = (
-                f"Round Recovery: Lv. {recovery.level}/{recovery.max_level} "
-                f"(Cost: {recovery.get_cost()})"
-            )
-        rl.draw_text(status, 220, 320, 20, rl.WHITE)
+
+        screen_width = rl.get_screen_width()
+        screen_height = rl.get_screen_height()
+        scale = min(screen_width / 800, screen_height / 600)
+        title = "Upgrade Web"
+        title_size = max(1, round(30 * scale))
         rl.draw_text(
-            f"Round heal: {get_upgrade_tree().round_heal_percent():g}%",
-            220, 350, 20, rl.WHITE
+            title,
+            (screen_width - rl.measure_text(title, title_size)) // 2,
+            int(12 * scale),
+            title_size,
+            rl.GREEN,
         )
-        growth_status = (
-            "Hive Growth: Max level"
-            if growth.is_maxed()
-            else (
-                f"Hive Growth: Lv. {growth.level}/{growth.max_level} "
-                f"(Cost: {growth.get_cost()})"
-            )
-        )
-        rl.draw_text(growth_status, 220, 380, 20, rl.WHITE)
         rl.draw_text(
-            f"Stored Food: {wallet.stored_food}", 220, 410, 20, rl.YELLOW
+            f"Stored Food: {wallet.stored_food}",
+            int(18 * scale),
+            int(45 * scale),
+            max(1, round(16 * scale)),
+            rl.YELLOW,
         )
 
-        # 3. Call super().render() to draw the buttons on top of everything else
+        tree = get_upgrade_tree()
+        nodes = self._get_nodes()
+        for upgrade in nodes:
+            if upgrade.parent is None:
+                continue
+            parent_rect = self._node_rect(upgrade.parent)
+            rect = self._node_rect(upgrade)
+            rl.draw_line(
+                int(parent_rect.x + parent_rect.width / 2),
+                int(parent_rect.y + parent_rect.height / 2),
+                int(rect.x + rect.width / 2),
+                int(rect.y + rect.height / 2),
+                rl.Color(210, 220, 185, 210),
+            )
+
+        for upgrade in nodes:
+            self._draw_node(upgrade, self._node_rect(upgrade), wallet.stored_food)
+
+        recovery = tree.round_recovery
+        if recovery.is_unlocked():
+            heal_status = f"Round heal: {tree.round_heal_percent():g}%"
+        else:
+            heal_status = "Round heal: unlock Round Recovery"
+        rl.draw_text(
+            heal_status,
+            int(18 * scale),
+            int(474 * scale),
+            max(1, round(14 * scale)),
+            rl.WHITE,
+        )
         super().render()

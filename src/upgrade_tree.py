@@ -5,6 +5,12 @@ Author: Ashton Spencer
 Last Modified: 11.15.2026
 '''
 
+DAMAGE_INCREASE_PER_LEVEL = 0.1
+STATUS_DURATION_INCREASE_PER_LEVEL = 1.0
+UPGRADE_COST_REDUCTION = 0.25
+HEALTH_REGENERATION_PER_LEVEL = 1.0
+
+
 class upgrade:
     def __init__(self, name, max_level, base_cost, cost_multiplier, parent):
         self.name = name
@@ -24,10 +30,19 @@ class upgrade:
         return self.level >= self.max_level
 
     def is_unlocked(self):
-        return self.parent is None or self.parent.level > 0
+        return (
+            self.parent is None
+            or (
+                self.parent.is_unlocked()
+                and self.parent.level > 0
+            )
+        )
 
     def get_cost(self):
-        return int(round(self.base_cost * self.cost_multiplier ** self.level))
+        current_cost = int(
+            round(self.base_cost * self.cost_multiplier ** self.level)
+        )
+        return int(round(current_cost * (1.0 - UPGRADE_COST_REDUCTION)))
 
     def can_purchase(self, currency):
         return self.is_unlocked() and not self.is_maxed() and currency >= self.get_cost()
@@ -44,19 +59,70 @@ class upgrade_tree:
     def __init__(self):
         self.root = None
         self.round_recovery = None
+        self.health_regeneration = None
         self.hive_growth = None
+        self.damage_upgrades = {}
+        self.status_duration_upgrades = {}
 
     def build_tree(self):
         root = upgrade("Attack Speed", 3, 10, 1.2, None)
         self.root = root
         damage = root.add_child(upgrade("Damage", 5, 15, 1.3, root))
         damage.add_child(upgrade("Attack Range", 3, 20, 1.3, damage))
-        root.add_child(upgrade("Swarm Speed", 3, 15, 1.2, root))
-        max_health = root.add_child(upgrade("Max Health", 5, 12, 1.25, root))
-        self.round_recovery = max_health.add_child(
-            upgrade("Round Recovery", 5, 20, 1.35, max_health)
+        swarm_speed = root.add_child(upgrade("Swarm Speed", 3, 15, 1.2, root))
+        self.hive_growth = swarm_speed.add_child(
+            upgrade("Hive Growth", 5, 25, 1.5, swarm_speed)
         )
-        self.hive_growth = upgrade("Hive Growth", 5, 25, 1.5, None)
+        max_health = root.add_child(upgrade("Max Health", 5, 12, 1.25, root))
+        self.health_regeneration = max_health.add_child(
+            upgrade("Health Regeneration", 5, 18, 1.35, max_health)
+        )
+        self.round_recovery = self.health_regeneration.add_child(
+            upgrade("Round Recovery", 5, 20, 1.35, self.health_regeneration)
+        )
+        self.damage_upgrades = {
+            "biter": self.hive_growth.add_child(
+                upgrade("Biter Damage", 5, 20, 1.3, self.hive_growth)
+            ),
+            "burner": damage.add_child(
+                upgrade("Burner Damage", 5, 20, 1.3, damage)
+            ),
+            "chiller": damage.add_child(
+                upgrade("Chiller Damage", 5, 20, 1.3, damage)
+            ),
+            "spitter": self.round_recovery.add_child(
+                upgrade("Spitter Damage", 5, 20, 1.3, self.round_recovery)
+            ),
+        }
+        self.status_duration_upgrades = {
+            "fire": self.damage_upgrades["burner"].add_child(
+                upgrade(
+                    "Burn Duration",
+                    5,
+                    25,
+                    1.35,
+                    self.damage_upgrades["burner"],
+                )
+            ),
+            "ice": self.damage_upgrades["chiller"].add_child(
+                upgrade(
+                    "Freeze Duration",
+                    5,
+                    25,
+                    1.35,
+                    self.damage_upgrades["chiller"],
+                )
+            ),
+            "poison": self.damage_upgrades["spitter"].add_child(
+                upgrade(
+                    "Poison Duration",
+                    5,
+                    25,
+                    1.35,
+                    self.damage_upgrades["spitter"],
+                )
+            ),
+        }
         self.round_heal = self.round_recovery
         return self
 

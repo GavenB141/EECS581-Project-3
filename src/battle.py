@@ -15,6 +15,12 @@ from bug_stats import BUG_STATS, FIRE, ICE, NORMAL, POISON, attack_reach, swarm_
 from common import Position
 from difficulty import difficulty_settings
 from projectile_renderer import ProjectileRenderSystem
+from upgrade_tree import (
+    DAMAGE_INCREASE_PER_LEVEL,
+    HEALTH_REGENERATION_PER_LEVEL,
+    STATUS_DURATION_INCREASE_PER_LEVEL,
+    get_upgrade_tree,
+)
 from world import Entity, System
 
 # Projectiles
@@ -29,6 +35,7 @@ TICK_TIME = 1.0
 FIRE_DOT = 5
 POISON_DOT = 3
 FREEZE_SLOW = 0.5
+STATUS_BASE_DURATION = 5.0
 
 DEFAULT_MIX = {"biter": 50, "burner": 20, "chiller": 20, "spitter": 10}
 
@@ -67,6 +74,7 @@ class Health:
         self.tick_timer = 0.0
         self.dot_damage = 0
         self.status_time_left = 5.0
+        self.regeneration_progress = 0.0
 
     @property
     def bugs(self):
@@ -191,9 +199,36 @@ class BattleSystem(System):
                         continue
                 spawn_food(world, pos.x, pos.y, drop.amount)
 
+        self._regenerate_player_swarms(world, dt)
+
         dead = [e for e, hp in world.query(Entity, Health) if hp.bugs <= 0]
         for e in dead:
             world.delete_entity(Entity(e))
+
+    def _regenerate_player_swarms(self, world, dt):
+        regeneration_rate = (
+            get_upgrade_tree().health_regeneration.level
+            * HEALTH_REGENERATION_PER_LEVEL
+        )
+        if regeneration_rate <= 0:
+            return
+
+        for team, hp in world.query(Team, Health):
+            if team.name != Team.PLAYER or hp.bugs <= 0:
+                hp.regeneration_progress = 0.0
+                continue
+            if hp.bugs >= hp.max_bugs:
+                hp.regeneration_progress = 0.0
+                continue
+
+            hp.regeneration_progress += dt * regeneration_rate
+            recovered = int(hp.regeneration_progress)
+            if recovered <= 0:
+                continue
+
+            previous_bugs = hp.bugs
+            hp.bugs = min(hp.max_bugs, previous_bugs + recovered)
+            hp.regeneration_progress -= hp.bugs - previous_bugs
 
     def _find_target(self, world, pos, team, hp, kind):
         """Nearest enemy within the reach of this bug kind"""
@@ -223,11 +258,7 @@ class BattleSystem(System):
         """Fire an attack by one bug kind"""
         stats = BUG_STATS[kind]
         n = hp.counts[kind]
-        damage = max(1, round(n * stats.damage))
-
-        # scale enemy hit damage here
-        if is_enemy:
-            damage = difficulty_settings.scale_damage(damage)
+        damage = self.get_attack_damage(hp, kind, is_enemy)
 
         if stats.shot_speed <= 0: # instant "melee" attack
             if is_hive:
@@ -268,22 +299,78 @@ class BattleSystem(System):
     def _hit_hive(health, damage):
         health.current = max(0, health.current - damage)
 
+    def get_attack_damage(self, hp, kind, is_enemy=False):
+        bug_count = hp.counts[kind]
+        if bug_count <= 0:
+            return 0
+
+        damage = max(
+            1,
+            round(
+                bug_count
+                * BUG_STATS[kind].damage
+                * self._damage_multiplier(kind, is_enemy)
+            ),
+        )
+        return (
+            difficulty_settings.scale_damage(damage)
+            if is_enemy
+            else damage
+        )
+
+    def get_effect_stats(self, effect, is_enemy=False):
+        if effect not in (FIRE, ICE, POISON):
+            return 0, 0.0
+
+        dot_damage = FIRE_DOT if effect == FIRE else POISON_DOT
+        if effect == ICE:
+            dot_damage = 0
+        elif is_enemy:
+            dot_damage = difficulty_settings.scale_damage(dot_damage)
+        elif effect == FIRE:
+            dot_damage = max(
+                1,
+                round(
+                    dot_damage
+                    * self._damage_multiplier("burner", False)
+                ),
+            )
+        else:
+            dot_damage = max(
+                1,
+                round(
+                    dot_damage
+                    * self._damage_multiplier("spitter", False)
+                ),
+            )
+
+        duration = STATUS_BASE_DURATION
+        if not is_enemy:
+            duration_upgrade = get_upgrade_tree().status_duration_upgrades[
+                effect
+            ]
+            duration += (
+                duration_upgrade.level * STATUS_DURATION_INCREASE_PER_LEVEL
+            )
+        return dot_damage, duration
+
+    @staticmethod
+    def _damage_multiplier(kind, is_enemy):
+        if is_enemy:
+            return 1.0
+        damage_upgrade = get_upgrade_tree().damage_upgrades[kind]
+        return 1.0 + damage_upgrade.level * DAMAGE_INCREASE_PER_LEVEL
+
     def _hit(self, hp, damage, effect, is_enemy=False):
         """Land an attack on a target"""
-        fire_dot = FIRE_DOT
-        poison_dot = POISON_DOT
-
-        # scale enemy DOTs here
-        if is_enemy:
-            fire_dot = difficulty_settings.scale_damage(fire_dot)
-            poison_dot = difficulty_settings.scale_damage(poison_dot)
+        dot_damage, duration = self.get_effect_stats(effect, is_enemy)
 
         # apply direct attack damage
         hp.bugs = max(0, hp.bugs - damage)
 
         # poison applies damage over time
         if effect == POISON:
-            self._apply(hp, POISONED, poison_dot, 5.0)
+            self._apply(hp, POISONED, dot_damage, duration)
             return
 
         if hp.state == POISONED:
@@ -294,18 +381,19 @@ class BattleSystem(System):
             if hp.state == FREEZING:
                 hp.state = NORMAL
             else:
-                self._apply(hp, ON_FIRE, fire_dot)
+                self._apply(hp, ON_FIRE, dot_damage, duration)
 
         # apply freezing effects or remove fire
         elif effect == ICE:
             if hp.state == ON_FIRE:
                 hp.state = NORMAL
             else:
-                self._apply(hp, FREEZING, 0) 
+                self._apply(hp, FREEZING, 0, duration)
 
     def _apply(self, hp, state, dot, duration=-1):
         if hp.state == state:
             hp.dot_damage = max(hp.dot_damage, dot)
+            hp.status_time_left = duration
             return
         hp.tick_timer = TICK_TIME
         hp.state = state

@@ -45,10 +45,17 @@ class HiveTest(unittest.TestCase):
         self.assertEqual(sum(self.hive.bug_stock.values()), 10)
 
     def test_hive_growth_can_be_purchased_with_food(self):
-        growth = get_upgrade_tree().hive_growth
+        tree = get_upgrade_tree()
+        growth = tree.hive_growth
+        root = tree.root
+        swarm_speed = root.children[1]
         previous_level = growth.level
+        previous_root_level = root.level
+        previous_speed_level = swarm_speed.level
         previous_food = game_wallet.food
         try:
+            root.level = 1
+            swarm_speed.level = 1
             growth.level = 0
             game_wallet.food = growth.get_cost()
             UpgradeScreen(Stack())._purchase_hive_growth()
@@ -57,14 +64,23 @@ class HiveTest(unittest.TestCase):
             self.assertEqual(game_wallet.food, 0)
         finally:
             growth.level = previous_level
+            root.level = previous_root_level
+            swarm_speed.level = previous_speed_level
             game_wallet.food = previous_food
 
     def test_collected_food_cannot_fund_upgrade_purchase(self):
-        growth = get_upgrade_tree().hive_growth
+        tree = get_upgrade_tree()
+        growth = tree.hive_growth
+        root = tree.root
+        swarm_speed = root.children[1]
         previous_level = growth.level
+        previous_root_level = root.level
+        previous_speed_level = swarm_speed.level
         previous_collected = game_wallet.collected_food
         previous_stored = game_wallet.stored_food
         try:
+            root.level = 1
+            swarm_speed.level = 1
             growth.level = 0
             game_wallet.collected_food = growth.get_cost()
             game_wallet.stored_food = 0
@@ -75,6 +91,8 @@ class HiveTest(unittest.TestCase):
             self.assertEqual(game_wallet.stored_food, 0)
         finally:
             growth.level = previous_level
+            root.level = previous_root_level
+            swarm_speed.level = previous_speed_level
             game_wallet.collected_food = previous_collected
             game_wallet.stored_food = previous_stored
 
