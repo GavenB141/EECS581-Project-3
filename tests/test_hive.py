@@ -2,12 +2,13 @@ import unittest
 from unittest.mock import patch
 
 import pyray as rl
-from battle import Attack, BattleSystem, Health, HiveHealth, Team
+
+from battle import AttackTimers, BattleSystem, FoodDrop, Health, HiveHealth, Team
 from common import Camera, MovementSystem, Position, Velocity
 from food import CarryingFood, Food, FoodSystem, Wallet, spawn_food
 from food import wallet as game_wallet
-from hive import Hive, HiveManagementSystem, HiveRenderSystem
 from game_screen import GameScreen
+from hive import Hive, HiveManagementSystem, HiveRenderSystem, hive_gen_rate
 from stack_screen import PauseScreen, Screen, Stack, UpgradeScreen
 from swarm_behavior import Movement, SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem
@@ -27,22 +28,16 @@ class HiveTest(unittest.TestCase):
         self.hive_health = HiveHealth()
         self.world.add(self.hive_entity, self.hive_health)
 
-    def test_hive_stock_grows_linearly_with_round(self):
-        self.hive.generate(1)
-        first_round_stock = sum(self.hive.bug_stock.values())
-        self.hive.generate(2)
-
-        self.assertEqual(first_round_stock, 8)
-        self.assertEqual(sum(self.hive.bug_stock.values()), 24)
-        self.assertEqual(
-            self.hive.bug_stock,
-            {"biter": 6, "burner": 6, "chiller": 6, "spitter": 6},
-        )
-
-    def test_hive_growth_upgrade_increases_round_production(self):
-        self.hive.generate(1, growth_level=1)
-
-        self.assertEqual(sum(self.hive.bug_stock.values()), 10)
+    def test_hive_growth_upgrade_increases_production(self):
+        get_upgrade_tree().hive_growth.level = 0
+        base_player = hive_gen_rate(Team.PLAYER, 1)
+        base_ai = hive_gen_rate(Team.AI, 1)
+        get_upgrade_tree().hive_growth.level = 1
+        upgraded_player = hive_gen_rate(Team.PLAYER, 1)
+        upgraded_ai = hive_gen_rate(Team.AI, 1)
+        self.assertGreater(upgraded_player, base_player)
+        self.assertEqual(base_ai, upgraded_ai)
+        self.assertEqual(hive_gen_rate(Team.PLAYER, 3), upgraded_player * 1.5)
 
     def test_hive_growth_can_be_purchased_with_food(self):
         tree = get_upgrade_tree()
@@ -68,7 +63,7 @@ class HiveTest(unittest.TestCase):
             swarm_speed.level = previous_speed_level
             game_wallet.food = previous_food
 
-    def test_collected_food_cannot_fund_upgrade_purchase(self):
+    def test_upgrade_purchase_requires_stored_food(self):
         tree = get_upgrade_tree()
         growth = tree.hive_growth
         root = tree.root
@@ -76,24 +71,20 @@ class HiveTest(unittest.TestCase):
         previous_level = growth.level
         previous_root_level = root.level
         previous_speed_level = swarm_speed.level
-        previous_collected = game_wallet.collected_food
         previous_stored = game_wallet.stored_food
         try:
             root.level = 1
             swarm_speed.level = 1
             growth.level = 0
-            game_wallet.collected_food = growth.get_cost()
             game_wallet.stored_food = 0
             UpgradeScreen(Stack())._purchase_hive_growth()
 
             self.assertEqual(growth.level, 0)
-            self.assertEqual(game_wallet.collected_food, growth.get_cost())
             self.assertEqual(game_wallet.stored_food, 0)
         finally:
             growth.level = previous_level
             root.level = previous_root_level
             swarm_speed.level = previous_speed_level
-            game_wallet.collected_food = previous_collected
             game_wallet.stored_food = previous_stored
 
     def test_food_is_collected_when_it_touches_a_hive(self):
@@ -103,7 +94,6 @@ class HiveTest(unittest.TestCase):
 
         system.run(self.world, 0)
 
-        self.assertEqual(wallet.collected_food, 0)
         self.assertEqual(wallet.stored_food, 3)
         self.assertFalse(any(self.world.query(Entity, Food)))
 
@@ -121,9 +111,9 @@ class HiveTest(unittest.TestCase):
                     wallet, (-100, -100, 200, 100), spawn_interval=100
                 ).run(self.world, 0)
 
-                self.assertEqual(wallet.collected_food, 1)
+                self.assertEqual(self.world.get(swarm, FoodDrop).amount, 1)
                 self.assertEqual(wallet.stored_food, 0)
-                if behavior == SwarmBehaviorType.CARRY_FOOD:
+                if behavior == SwarmBehaviorType.GATHER:
                     self.assertTrue(any(self.world.query(Entity, Food)))
                     self.assertIsInstance(
                         self.world.get(swarm, CarryingFood), CarryingFood
@@ -134,7 +124,7 @@ class HiveTest(unittest.TestCase):
                     self.world.delete_entity(entity)
                 self.world.delete_entity(swarm)
 
-    def test_collected_food_deposits_when_a_player_swarm_returns_to_hive(self):
+    def test_carried_food_deposits_when_a_player_swarm_returns_to_hive(self):
         wallet = Wallet()
         swarm = self.world.create_entity()
         swarm_position = Position(0, 0)
@@ -146,14 +136,14 @@ class HiveTest(unittest.TestCase):
 
         system.run(self.world, 0)
 
-        self.assertEqual(wallet.collected_food, 1)
+        self.assertEqual(self.world.get(swarm, FoodDrop).amount, 1)
         self.assertEqual(wallet.stored_food, 0)
 
         swarm_position.x = self.hive_position.x
         swarm_position.y = self.hive_position.y
         system.run(self.world, 0)
 
-        self.assertEqual(wallet.collected_food, 0)
+        self.assertEqual(self.world.get(swarm, FoodDrop).amount, 0)
         self.assertEqual(wallet.stored_food, 1)
 
     def test_food_system_runs_before_any_food_has_spawned(self):
@@ -163,7 +153,7 @@ class HiveTest(unittest.TestCase):
 
         self.assertFalse(any(self.world.query(Entity, Food)))
 
-    def test_carry_food_behavior_delivers_to_matching_hive(self):
+    def test_gather_behavior_delivers_to_matching_hive(self):
         wallet = Wallet()
         swarm = self.world.create_entity()
         self.world.add(swarm, Position(0, 0))
@@ -171,7 +161,7 @@ class HiveTest(unittest.TestCase):
         self.world.add(swarm, Team(Team.PLAYER))
         self.world.add(swarm, Movement(80))
         self.world.add(swarm, Health(bugs=10))
-        self.world.add(swarm, SwarmBehaviorType.CARRY_FOOD)
+        self.world.add(swarm, SwarmBehaviorType.GATHER)
         food_entity = spawn_food(self.world, 25, 0)
         behavior = SwarmBehaviorSystem()
         movement = MovementSystem((-100, -100, 200, 100))
@@ -184,7 +174,7 @@ class HiveTest(unittest.TestCase):
             if not any(self.world.query(Entity, Food)):
                 break
 
-        self.assertEqual(wallet.collected_food, 0)
+        self.assertEqual(self.world.get(swarm, FoodDrop).amount, 0)
         self.assertEqual(wallet.stored_food, 1)
         self.assertFalse(any(self.world.query(Entity, Food)))
         self.assertIsNone(self.world.get(swarm, CarryingFood))
@@ -194,7 +184,7 @@ class HiveTest(unittest.TestCase):
         )
 
     def test_hive_menu_spawns_only_selected_stock_as_an_idle_swarm(self):
-        self.hive.generate(1)
+        self.hive.bug_stock = {"biter": 2, "burner": 2, "chiller": 0, "spitter": 0}
         manager = HiveManagementSystem()
         manager.open_hive = self.hive_entity
         manager.stock = dict(self.hive.bug_stock)
@@ -228,7 +218,7 @@ class HiveTest(unittest.TestCase):
         self.assertEqual(manager.selection["biter"], 2)
 
     def test_clicking_player_hive_opens_menu_and_counter_repeats_while_held(self):
-        self.hive.generate(1)
+        self.hive.bug_stock = {"biter": 2}
         manager = HiveManagementSystem()
         with (
             patch.object(rl, "get_mouse_position", return_value=rl.Vector2(100, 0)),
@@ -268,9 +258,11 @@ class HiveTest(unittest.TestCase):
             manager._adjust(("max", kind))
             self.assertEqual(manager.selection[kind], count)
 
-    def test_hive_popup_displays_collected_and_stored_food(self):
+    def test_hive_popup_displays_carried_and_stored_food(self):
         wallet = Wallet()
-        wallet.collected_food = 7
+        swarm = self.world.create_entity()
+        self.world.add(swarm, SwarmBehaviorType.KEYBOARD_CONTROL)
+        self.world.add(swarm, FoodDrop(7))
         wallet.stored_food = 11
         manager = HiveManagementSystem(wallet)
         manager.open_hive = self.hive_entity
@@ -288,7 +280,7 @@ class HiveTest(unittest.TestCase):
             manager.draw(self.world)
 
         displayed_text = [call.args[0] for call in draw_text.call_args_list]
-        self.assertIn("Collected Food: 7", displayed_text)
+        self.assertIn("Carried Food: 7", displayed_text)
         self.assertIn("Stored Food: 11", displayed_text)
         self.assertEqual(displayed_text.count("Max"), len(self.hive.bug_stock))
 
@@ -322,7 +314,7 @@ class HiveTest(unittest.TestCase):
 
         upgrade_screen.buttons[-1].action()
         self.assertIs(screen_stack.peek(), game_screen)
-    def test_key_four_selects_carry_food_behavior(self):
+    def test_key_four_selects_gather_behavior(self):
         swarm = self.world.create_entity()
         self.world.add(swarm, Team(Team.PLAYER))
         self.world.add(swarm, Health())
@@ -336,7 +328,7 @@ class HiveTest(unittest.TestCase):
         ):
             manager.run(self.world, 1 / 60)
 
-        self.assertEqual(manager.ordered_behavior, SwarmBehaviorType.CARRY_FOOD)
+        self.assertEqual(manager.ordered_behavior, SwarmBehaviorType.GATHER)
 
     def test_game_screen_starts_with_player_and_ai_hives(self):
         with (
@@ -348,48 +340,12 @@ class HiveTest(unittest.TestCase):
         hives = list(game.world.query(Team, Hive))
         self.assertEqual(len(hives), 2)
         player_hive = next(hive for team, hive in hives if team.name == Team.PLAYER)
-        self.assertEqual(
-            player_hive.bug_stock,
-            {"biter": 2, "burner": 2, "chiller": 2, "spitter": 2},
-        )
-
-    def test_next_round_adds_two_bugs_per_type_for_each_round(self):
-        growth = get_upgrade_tree().hive_growth
-        previous_level = growth.level
-        try:
-            growth.level = 0
-            with (
-                patch.object(rl, "get_screen_width", return_value=800),
-                patch.object(rl, "get_screen_height", return_value=600),
-            ):
-                game = GameScreen(Stack())
-            player_hive = next(
-                hive
-                for team, hive in game.world.query(Team, Hive)
-                if team.name == Team.PLAYER
-            )
-            previous_stock = dict(player_hive.bug_stock)
-            game.round = 2
-
-            with patch("game_screen.random.randint", return_value=1):
-                game._start_next_round()
-
-            self.assertEqual(
-                {
-                    kind: count - previous_stock[kind]
-                    for kind, count in player_hive.bug_stock.items()
-                },
-                {"biter": 4, "burner": 4, "chiller": 4, "spitter": 4},
-            )
-        finally:
-            growth.level = previous_level
+        self.assertEqual(sum(player_hive.bug_stock.values()), 0)
+        self.assertEqual(player_hive.kind, "biter")
 
     def test_destroyed_enemy_hive_is_captured_and_rewards_food(self):
-        previous_collected = game_wallet.collected_food
         previous_stored = game_wallet.stored_food
-        self.addCleanup(setattr, game_wallet, "collected_food", previous_collected)
         self.addCleanup(setattr, game_wallet, "stored_food", previous_stored)
-        game_wallet.collected_food = 0
         game_wallet.stored_food = 0
 
         with (
@@ -427,8 +383,9 @@ class HiveTest(unittest.TestCase):
         self.assertEqual(captured_health.current, captured_health.max_hp)
         self.assertEqual(
             sum(captured_hive.bug_stock.values()),
-            8 + 2 * get_upgrade_tree().hive_growth.level,
+            0,
         )
+        self.assertEqual(captured_hive.kind, enemy_hive.kind)
 
         hives = list(game.world.query(Entity, Position, Team, Hive, HiveHealth))
         self.assertEqual(len(hives), 3)
@@ -439,11 +396,10 @@ class HiveTest(unittest.TestCase):
         )
         self.assertEqual((new_enemy[0].x, new_enemy[0].y), (1500, 500))
         self.assertEqual(new_enemy[1].current, new_enemy[1].max_hp)
-        self.assertEqual(game_wallet.collected_food, 25)
-        self.assertEqual(game_wallet.stored_food, 0)
+        self.assertEqual(game_wallet.stored_food, 25)
 
         game._capture_destroyed_enemy_hives()
-        self.assertEqual(game_wallet.collected_food, 25)
+        self.assertEqual(game_wallet.stored_food, 25)
         self.assertEqual(
             len(list(game.world.query(Entity, Position, Team, Hive, HiveHealth))),
             3,
@@ -474,6 +430,7 @@ class HiveTest(unittest.TestCase):
         self.world.add(swarm, Position(60, 0))
         self.world.add(swarm, Team(Team.PLAYER))
         self.world.add(swarm, Health(bugs=10))
+        self.world.add(swarm, SwarmBehaviorType.KEYBOARD_CONTROL)
         manager = HiveManagementSystem()
 
         with patch.object(rl, "get_mouse_position", return_value=rl.Vector2(0, 0)):
@@ -481,13 +438,26 @@ class HiveTest(unittest.TestCase):
 
         self.assertEqual(manager.open_hive, self.hive_entity)
 
+    def test_uncontrolled_swarm_over_hive_does_not_open_menu(self):
+        swarm = self.world.create_entity()
+        self.world.add(swarm, Position(60, 0))
+        self.world.add(swarm, Team(Team.PLAYER))
+        self.world.add(swarm, Health(bugs=10))
+        self.world.add(swarm, SwarmBehaviorType.IDLE)
+        manager = HiveManagementSystem()
+
+        with patch.object(rl, "get_mouse_position", return_value=rl.Vector2(0, 0)):
+            manager.handle_input(self.world, 1 / 60)
+
+        self.assertIsNone(manager.open_hive)
+
     def test_enemy_attack_reduces_hive_health_and_draws_meter(self):
         attacker = self.world.create_entity()
         self.world.add(attacker, Position(50, 0))
         self.world.add(attacker, Team(Team.AI))
-        self.world.add(attacker, Health())
-        self.world.add(attacker, Attack(damage=20, attack_range=70))
-        BattleSystem().run(self.world, 0)
+        self.world.add(attacker, Health(bugs=100, mix={"biter": 1}))
+        self.world.add(attacker, AttackTimers())
+        BattleSystem().run(self.world, 0.5)
 
         self.assertEqual(self.hive_health.current, 480)
 

@@ -125,7 +125,7 @@ class GameHudTest(unittest.TestCase):
             self.assertIn("Poison: 4 damage/s for 6s", rendered_text)
             self.assertIn("Health regeneration: 1 bugs/s", rendered_text)
             self.assertIn("Round heal: 7% max health", rendered_text)
-            self.assertIn("Hive growth: +4 bugs per round number", rendered_text)
+            self.assertIn("Hive growth: +0.75 bugs/s", rendered_text)
 
             options = OptionsScreen(Stack())
             self.assertEqual(options.player_stats_button.text, "Player Stats: On")
