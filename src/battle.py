@@ -31,7 +31,7 @@ PROJECTILE_DELAY_SPREAD = 0.3
 # Statuses
 ON_FIRE, FREEZING, POISONED = "on_fire", "freezing", "poisoned"
 
-TICK_TIME = 1.0
+TICK_TIME = 2.0
 FIRE_DOT = 5
 POISON_DOT = 3
 FREEZE_SLOW = 0.5

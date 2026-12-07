@@ -3,15 +3,17 @@ Name: swarm_management.py
 Description: System for managing multiple player swarms
 Author: Gaven Behrends
 Created: 12.3.2026
-Revised: 12.5.2026
-Last update: Refinements to split/merge
+Revised: 12.6.2026
+Last update: Acknowledge hive-based progression
 '''
 import math
 
+import numpy as np
 import pyray as rl
 
-from battle import AttackTimers, FoodDrop, Health, Team
+from battle import AttackTimers, FoodDrop, Health, HiveHealth, Team
 from common import TRAVERSABLE, Camera, CameraFollow, Position, Velocity
+from hive import Hive
 from swarm_behavior import HoldPoint, Movement, PostHoldBehavior, SwarmBehaviorType
 from swarm_renderer import TYPE_INDEX, SwarmParticles, swarm_radius
 from world import Entity, System, World
@@ -31,18 +33,27 @@ class SwarmManagementSystem(System):
         for (e, team, _) in world.query(Entity, Team, Health):
             if (team.name != Team.PLAYER):
                 continue
-            if (self.selected_swarm < 0):
-                self.selected_swarm = e
             self.player_swarms.append(e)
         if (len(self.player_swarms) == 0):
+            self.selected_swarm = Entity(-1)
+            hives = self._player_hives(world)
+            if hives and not any(world.get(e, CameraFollow) for e in hives):
+                world.add(hives[0], CameraFollow())
+            self._cycle_hives(world, hives)
             return
         if self.selected_swarm not in self.player_swarms:
             self._select_swarm(world, self.player_swarms[0])
-        self._cycle_selection(world)
+        self._cycle_swarms(world)
         if rl.is_key_pressed(rl.KeyboardKey.KEY_Q):
             self._split_swarm(world)
         self._select_behavior()
         self._click_select_swarm(world)
+
+    def _player_hives(self, world):
+        return [
+            e for e, team, _, hp in world.query(Entity, Team, Hive, HiveHealth)
+            if team.name == Team.PLAYER and hp.current > 0
+        ]
 
     def _select_behavior(self):
         if rl.is_key_pressed(rl.KeyboardKey.KEY_ONE):
@@ -73,9 +84,8 @@ class SwarmManagementSystem(System):
         if nearest_swarm is not None:
             self._select_swarm(world, nearest_swarm)
 
-    def _cycle_selection(self, world: World):
-        """Switch to the next swarm when tab is pressed"""
-        if (rl.is_key_pressed(rl.KeyboardKey.KEY_TAB)):
+    def _cycle_swarms(self, world: World):
+        if rl.is_key_pressed(rl.KeyboardKey.KEY_TAB):
             index = self.player_swarms.index(self.selected_swarm)
             if rl.is_key_down(rl.KeyboardKey.KEY_LEFT_SHIFT):
                 index -= 1
@@ -84,6 +94,22 @@ class SwarmManagementSystem(System):
             swarm = self.player_swarms[index % len(self.player_swarms)]
             self._select_swarm(world, swarm)
 
+    def _cycle_hives(self, world: World, hives: list):
+        """Switch to the next hive when tab is pressed, run when no player swarms"""
+        if rl.is_key_pressed(rl.KeyboardKey.KEY_TAB):
+            index = -1
+            for i in range(len(hives)):
+                if world.get(hives[i], CameraFollow):
+                    index = i
+                    break
+            if index < 0:
+                return
+            if rl.is_key_down(rl.KeyboardKey.KEY_LEFT_SHIFT):
+                index -= 1
+            else:
+                index += 1
+            world.add(hives[index % len(hives)], CameraFollow())
+           
     def _split_swarm(self, world: World):
         swarm = self.selected_swarm
         h = world.get(swarm, Health)
@@ -93,7 +119,16 @@ class SwarmManagementSystem(System):
             (k for k, n in h.counts.items() if n > 0),
             key=lambda k: h.counts[k], reverse = True
         )
-        if len(kinds) < 2:
+
+        # New swarm makeups
+        if len(kinds) >= 2:
+            groups = [{k: h.counts[k]} for k in kinds]
+        elif kinds and h.counts[kinds[0]] >= 2:
+            # Homogenous swarms just split in half
+            k = kinds[0]
+            n = h.counts[k]
+            groups = [{k: n - n // 2}, {k: n // 2}]
+        else:
             return
 
         # Get components
@@ -112,9 +147,15 @@ class SwarmManagementSystem(System):
         total = h.bugs
         ring = 100 + swarm_radius(total)
 
-        for i, kind in enumerate(kinds):
-            n = h.counts[kind]
-            angle = 2 * math.pi * (i - 1) / (len(kinds) - 1)
+        if isinstance(parts, SwarmParticles):
+            if len(kinds) >= 2:
+                picks = [parts.kind == TYPE_INDEX[k] for k in kinds]
+            else:
+                picks = np.array_split(np.arange(len(parts.kind)), 2)
+
+        for i, group in enumerate(groups):
+            n = sum(group.values())
+            angle = 2 * math.pi * (i - 1) / (len(groups) - 1)
             spot_x = pos.x + ring * math.cos(angle) if i > 0 else pos.x
             spot_y = pos.y + ring * math.sin(angle) if i > 0 else pos.y
             left, top, right, bottom = TRAVERSABLE
@@ -127,26 +168,25 @@ class SwarmManagementSystem(System):
             world.add(sub_swarm, Velocity())
             world.add(sub_swarm, Team(team.name))
             world.add(sub_swarm, Movement(movement.speed))
-            food_share = held_food // len(kinds)
+            food_share = held_food // len(groups)
             if i == 0:
-                food_share += held_food % len(kinds)
+                food_share += held_food % len(groups)
             world.add(sub_swarm, FoodDrop(food_share))
-            new_health = Health(bugs=n, mix={kind: 1})
+            new_health = Health(bugs=n, mix=group)
             new_health.state = h.state
             new_health.tick_timer = h.tick_timer
             new_health.dot_damage = h.dot_damage
             world.add(sub_swarm, new_health)
             world.add(sub_swarm, AttackTimers())
             if isinstance(parts, SwarmParticles):
-                mask = parts.kind == TYPE_INDEX[kind]
+                mask = picks[i]
                 world.add(sub_swarm, SwarmParticles.from_dots(parts.pos[mask], parts.kind[mask]))
             if i == 0:
                 world.add(sub_swarm, self.ordered_behavior)
                 self._select_swarm(world, sub_swarm)
             else:
                 world.add(sub_swarm, SwarmBehaviorType.HOLD)
-                if self.ordered_behavior != SwarmBehaviorType.IDLE:
-                    world.add(sub_swarm, PostHoldBehavior(self.ordered_behavior))
+                world.add(sub_swarm, PostHoldBehavior(self.ordered_behavior))
                 world.add(sub_swarm, HoldPoint(spot_x, spot_y))
 
         world.delete_entity(swarm)
@@ -156,7 +196,9 @@ class SwarmManagementSystem(System):
             world.add(self.selected_swarm, self.ordered_behavior) # Overrides
         self.selected_swarm = swarm
         current = world.get(self.selected_swarm, SwarmBehaviorType)
-        self.ordered_behavior = current if isinstance(current, SwarmBehaviorType) else SwarmBehaviorType.IDLE
+        if (not isinstance(current, SwarmBehaviorType)
+                or current == SwarmBehaviorType.KEYBOARD_CONTROL):
+            current = SwarmBehaviorType.IDLE
         world.add(self.selected_swarm, SwarmBehaviorType.KEYBOARD_CONTROL)
         world.add(self.selected_swarm, CameraFollow())
 

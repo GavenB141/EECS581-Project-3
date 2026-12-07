@@ -12,10 +12,24 @@ import pyray as rl
 
 from battle import NORMAL, Health, Team
 from bug_stats import BUG_COLORS, swarm_radius
-from common import Position, view_rect
+from common import CameraFollow, Position, view_rect
 from world import Entity, System, World
 
 TYPE_INDEX = {name: i for i, name in enumerate(BUG_COLORS)}
+TEAM_COLORS = {
+    Team.PLAYER: (60, 120, 255),
+    Team.AI: (230, 50, 50)
+}
+
+def draw_auras(world):
+    for e, pos, team, health in world.query(Entity, Position, Team, Health):
+        r, g, b = TEAM_COLORS[team.name]
+        alpha = 110 if world.get(e, CameraFollow) else 60 # Selected glows brighter
+        radius = swarm_radius(health.bugs) * 1.2 + 12
+        rl.draw_circle_gradient(
+            (pos.x, pos.y), radius,
+            (r, g, b, alpha), (r, g, b, 0)
+        )
 
 class SwarmRenderSystem(System):
     """Draws a particle layer for representing bugs."""
@@ -39,7 +53,11 @@ class SwarmRenderSystem(System):
                 world.add(entity, particles)
             elif sum(counts.values()) != len(particles.home):
                 particles.rebuild(counts, center, self.rng)
-            self._step(particles, center, dt)
+
+            from swarm_behavior import Movement  # local import
+            movement = world.get(entity, Movement)
+            speed = movement.speed if isinstance(movement, Movement) else 200.0
+            self._step(particles, center, speed, dt)
 
     def draw(self, world: World):
         """System.draw implementation"""
@@ -57,9 +75,10 @@ class SwarmRenderSystem(System):
                 rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
             )
             self.texture = rl.load_texture_from_image(image)
+        draw_auras(world)
         rl.update_texture(self.texture, self._pixels)
         rl.draw_texture(self.texture, int(origin[0]), int(origin[1]), rl.WHITE)
-        draw_swarm_hud(world)
+        # draw_swarm_hud(world)
         
     def _paint(self, pos: np.ndarray, color, size: int = 3):
         """Draws particles at positions in `pos`"""
@@ -72,14 +91,22 @@ class SwarmRenderSystem(System):
                 ok = (x >= 0) & (x < self.width) & (y >= 0) & (y < self.height)
                 self.canvas[y[ok], x[ok]] = color
 
-    def _step(self, state: "SwarmParticles", center: np.ndarray, dt: float):
+    def _step(self, state: "SwarmParticles", center: np.ndarray, speed, dt: float):
         """Moves particles in `state`"""
+        
+        # Helps bugs keep up more visually while keeping a bit of movement lag
+        FOLLOW = 0.5
+        if state.last_center is not None:
+            state.pos += (center - state.last_center) * FOLLOW
+        state.last_center = center.copy()
+        state.phase += state.wobble_speed * dt
+            
         state.phase += state.wobble_speed * dt
         wobble = np.stack([np.sin(state.phase), np.cos(state.phase * 1.3)], axis=1) * 3.0
         target = center + state.home + wobble
         step = (target - state.pos) * min(1.0, 6.0 * dt)
         dist = np.linalg.norm(step, axis=1)
-        limit = state.move_speed * dt
+        limit = speed * dt
         scale = np.minimum(1.0, limit / np.maximum(dist, 1e-9))
         state.pos += step * scale[:, None]
 
@@ -89,6 +116,7 @@ class SwarmParticles:
         self.pos = np.empty((0, 2))
         self.kind = np.empty(0, dtype=int)
         self.rebuild(counts, center, rng)
+        self.last_center = None
         
     def rebuild(self, counts: dict[str, int], center: np.ndarray, rng: np.random.Generator):
         # Find out which bugs were already in the swarm and which are new arrivals
@@ -113,14 +141,15 @@ class SwarmParticles:
         self.phase = rng.uniform(0, 2 * np.pi, n)
         # How fast each bug wobbles
         self.wobble_speed = rng.uniform(6.0, 12.0, n)
-        # How fast each bug moves
-        self.move_speed = rng.uniform(160.0, 220.0, n)
+        # How fast each bug moves relative to move speed
+        self.move_ratio = rng.uniform(0.9, 1.8, n)
 
     @classmethod
     def from_dots(cls, pos, kind):
         p = cls.__new__(cls)
         p.pos, p.kind = pos, kind
         p.home = np.empty((0, 2))
+        p.last_center = None
         return p
 
 def make_homes(n: int, radius: float, rng: np.random.Generator) -> np.ndarray:

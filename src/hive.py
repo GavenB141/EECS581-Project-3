@@ -1,5 +1,4 @@
 """Hive stock, health, food banking, and the player hive menu."""
-
 import math
 
 import pyray as rl
@@ -7,7 +6,9 @@ import pyray as rl
 from battle import Health, HiveHealth, Team
 from bug_stats import BUG_COLORS
 from common import Camera, CameraFollow, Position
+from difficulty import difficulty_settings
 from swarm_renderer import swarm_radius
+from upgrade_tree import get_upgrade_tree
 from world import Entity, System, World
 
 BUG_TYPES = tuple(BUG_COLORS)
@@ -17,21 +18,29 @@ class Hive:
     """Home base that stores newly generated bugs for future swarms."""
 
     RADIUS = 32
+    BASE_GENERATION_RATE = 0.5
 
-    def __init__(self, radius=RADIUS):
+    def __init__(self, kind="biter", radius=RADIUS):
+        self.kind = kind
         self.radius = radius
         self.bug_stock = {kind: 0 for kind in BUG_TYPES}
+        self.progress = 0.0
 
-    def generate(self, round_number, growth_level=0):
-        from battle import DEFAULT_MIX, split_bugs
+    def grow(self, dt, rate):
+        self.progress += rate * dt
+        whole = int(self.progress)
+        self.progress -= whole
+        self.bug_stock[self.kind] += whole
 
-        generated = {kind: 2 * round_number for kind in BUG_TYPES}
-        if growth_level > 0:
-            bonus = split_bugs(2 * growth_level * round_number, DEFAULT_MIX)
-            for kind, count in bonus.items():
-                generated[kind] += count
-        for kind, count in generated.items():
-            self.bug_stock[kind] += count
+
+def hive_gen_rate(team, round_number):
+    rate = Hive.BASE_GENERATION_RATE * (1 + 0.25 * (round_number - 1))
+    if team == Team.PLAYER:
+        growth = get_upgrade_tree().hive_growth
+        rate *= 1 + 0.25 * (growth.level if growth is not None else 0)
+    else:
+        rate = difficulty_settings.scale_generation(rate)
+    return rate
 
 
 def spawn_hive(world, x, y, radius=Hive.RADIUS, team=Team.PLAYER):
@@ -53,7 +62,7 @@ class HiveRenderSystem(System):
                 int(position.x), int(position.y), hive.radius, rl.DARKBROWN
             )
             rl.draw_circle_lines(
-                int(position.x), int(position.y), hive.radius, color
+                int(position.x), int(position.y), hive.radius, BUG_COLORS[hive.kind]
             )
             rl.draw_circle(int(position.x), int(position.y), 8, color)
             rl.draw_text(
@@ -80,8 +89,9 @@ class HiveSystem(System):
 
     POPUP_TIME = 1.2
 
-    def __init__(self, wallet):
+    def __init__(self, wallet, round_number):
         self.wallet = wallet
+        self.round_number = round_number
         self.popup_amount = 0
         self.popup_pos = (0, 0)
         self.popup_timer = 0.0
@@ -90,6 +100,10 @@ class HiveSystem(System):
     def run(self, world, dt):
         self.popup_timer = max(0.0, self.popup_timer - dt)
         hives = list(world.query(Position, Team, Hive, HiveHealth))
+        # Generate bugs
+        for (_, team, hive, _) in hives:
+            assert isinstance(hive, Hive)
+            hive.grow(dt, hive_gen_rate(team, self.round_number))
         for entity, position, team, health in world.query(
             Entity, Position, Team, Health
         ):
@@ -174,10 +188,15 @@ class HiveManagementSystem(System):
             self._close()
 
         nearby = set()
-        for _, position, team, health in world.query(
-            Entity, Position, Team, Health
+
+        from swarm_behavior import SwarmBehaviorType  # local import
+        for _, position, team, health, behavior in world.query(
+            Entity, Position, Team, Health, SwarmBehaviorType
         ):
-            if team.name != Team.PLAYER or health.bugs <= 0:
+            if (
+                team.name != Team.PLAYER or health.bugs <= 0
+                or behavior != SwarmBehaviorType.KEYBOARD_CONTROL
+            ):
                 continue
             for entity, (hive_position, hive) in hives.items():
                 if math.hypot(

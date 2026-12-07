@@ -5,8 +5,8 @@ Description: Main gameplay loop. The GameScreen class in this file is a
     and BattleGameScreen (written by Cooper Fish)
 Authors: Gaven Behrends, Sakthi
 Created: 10.27.2026
-Revised: 12.5.2026
-Last update: Add ProjectileRenderSystem
+Revised: 12.6.2026
+Last update: Hive-base progression
 '''
 import math
 import random
@@ -35,8 +35,9 @@ from common import (
     view_rect,
 )
 from difficulty import difficulty_settings
+from enemy_colonies import TERRITORY, ColonySystem
 from food import FoodSystem, wallet
-from hive import Hive, HiveManagementSystem, HiveRenderSystem, HiveSystem
+from hive import BUG_TYPES, Hive, HiveManagementSystem, HiveRenderSystem, HiveSystem
 from options import display_settings
 from projectile_renderer import ProjectileRenderSystem
 from stack_screen import Button, GameOverScreen, PauseScreen, Screen
@@ -45,7 +46,6 @@ from swarm_management import SwarmManagementSystem, spawn_swarm
 from swarm_renderer import SwarmRenderSystem, draw_swarm_hud
 from upgrade_tree import HEALTH_REGENERATION_PER_LEVEL, get_upgrade_tree
 from world import Entity, System, World
-
 
 HIVE_CAPTURE_FOOD_REWARD = 25
 HIVE_RESPAWN_MIN_DISTANCE = Hive.RADIUS * 4
@@ -138,16 +138,16 @@ class GameScreen(Screen):
         lines.extend(
             (
                 f"Burn: {burn_damage} damage/s for {burn_duration:g}s",
-                f"Freeze: {(1 - FREEZE_SLOW) * 100:g}% attack slow "
+                f"Freeze: {(1 - FREEZE_SLOW) * 100:g}% attack slow ",
                 f"for {freeze_duration:g}s",
                 f"Poison: {poison_damage} damage/s for {poison_duration:g}s",
-                f"Swarm health: {selected_health.bugs}/"
+                f"Swarm health: {selected_health.bugs}/",
                 f"{selected_health.max_hp}",
-                f"Health regeneration: "
-                f"{tree.health_regeneration.level * HEALTH_REGENERATION_PER_LEVEL:g} "
+                "Health regeneration: ",
+                f"{tree.health_regeneration.level * HEALTH_REGENERATION_PER_LEVEL:g} ",
                 "bugs/s",
                 f"Round heal: {tree.round_heal_percent():g}% max health",
-                f"Hive growth: +{2 * tree.hive_growth.level} bugs "
+                f"Hive growth: +{2 * tree.hive_growth.level} bugs ",
                 "per round number",
             )
         )
@@ -168,8 +168,6 @@ class GameScreen(Screen):
         # Build world
         self.arena = ARENA
         self.round = 1
-        self.enemy_swarm_count = 1
-        self.enemy_hive_spawn_count = 1
         self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
         self.movement = PlayerMovementInput()
@@ -180,6 +178,8 @@ class GameScreen(Screen):
         self.world.register_system(CameraSetupSystem())
         self.world.register_system(ArenaSystem(ARENA))
         self.world.register_system(HiveRenderSystem())
+        # ColonySystem determines enemy behaviors
+        self.world.register_system(ColonySystem())
         # SwarmBehaviorSystem determines how the swarms are going to move
         self.world.register_system(SwarmBehaviorSystem())
         # Move everything next so battle/food logic uses updated positions
@@ -189,7 +189,8 @@ class GameScreen(Screen):
         self.world.register_system(self.battle_system)
         self.world.register_system(FoodSystem(TRAVERSABLE))
         # Hive banks carried food; draws under the swarms
-        self.world.register_system(HiveSystem(wallet))
+        self.hive_system = HiveSystem(wallet, self.round)
+        self.world.register_system(self.hive_system)
         # Finally draw the swarms
         self.world.register_system(SwarmRenderSystem(rl.get_screen_width(),
                                                      rl.get_screen_height()))
@@ -209,7 +210,6 @@ class GameScreen(Screen):
         self._spawn_hive(
             ARENA.x + ARENA.width * 3 / 4, center_y, Team.AI
         )
-        self._generate_hive_stock()
         # Spawn initial bugs
         main_swarm = spawn_swarm(
             self.world,
@@ -217,80 +217,39 @@ class GameScreen(Screen):
             ARENA.y + 10,
             Team.PLAYER,
             200,
-            behavior = SwarmBehaviorType.KEYBOARD_CONTROL
+            behavior = SwarmBehaviorType.KEYBOARD_CONTROL,
+            mix={"biter": 15},
+            bugs=15
         )
         self.world.add(main_swarm, CameraFollow())
-        self._spawn_enemy()
                 
-    def _spawn_enemy(self):
-        enemy_hives = [
-            (position, hive)
-            for position, team, hive, health in self.world.query(
-                Position, Team, Hive, HiveHealth
-            )
-            if team.name == Team.AI and health.current > 0
-        ]
-        if not enemy_hives:
-            raise RuntimeError("Cannot spawn an enemy swarm without an enemy hive")
-
-        position, hive = random.choice(enemy_hives)
-        angle = random.uniform(0, 2 * math.pi)
-        spawn_distance = hive.radius + ENEMY_SPAWN_OFFSET
-        left, top, right, bottom = TRAVERSABLE
-        x = min(right, max(left, position.x + math.cos(angle) * spawn_distance))
-        y = min(bottom, max(top, position.y + math.sin(angle) * spawn_distance))
-        spawn_swarm(
-            self.world,
-            x,
-            y,
-            Team.AI,
-            100,
-            SwarmBehaviorType.CHASE
-        )
-
     def _start_next_round(self):
-        """Spawn the current wave and grow its size at ten-round intervals."""
-        if self.round % 10 == 0:
-            self.enemy_swarm_count += random.randint(1, 2)
-        if self.round % 25 == 0:
-            self.enemy_hive_spawn_count += 1
-            self._ensure_enemy_hive_count()
-
+        """Set up the next round."""
+        self.round += 1
+        self.hive_system.round_number = self.round
         self._heal_player_for_round()
-        self._generate_hive_stock()
 
-        for _ in range(self.enemy_swarm_count):
-            self._spawn_enemy()
+        num_hives = 1
+        allowed_types = min(len(BUG_TYPES), self.round // 2 + 1)
+        
+        if self.round >= 4 and self.round % 2 == 0:
+            num_hives += 1
+        for i in range(num_hives):
+            kind = BUG_TYPES[random.randint(0, allowed_types - 1)]
+            enemy_position = self._random_enemy_hive_position()
+            self._spawn_hive(enemy_position[0], enemy_position[1], Team.AI, kind=kind)
 
-    def _ensure_enemy_hive_count(self):
-        current_count = sum(
-            1
-            for team, health in self.world.query(Team, HiveHealth)
-            if team.name == Team.AI and health.current > 0
-        )
-        while current_count < self.enemy_hive_spawn_count:
-            x, y = self._random_enemy_hive_position()
-            self._spawn_hive(x, y, Team.AI)
-            current_count += 1
-
-    def _spawn_hive(self, x, y, team):
+    def _spawn_hive(self, x, y, team, kind="biter"):
         entity = self.world.create_entity()
         self.world.add(entity, Position(x, y))
         self.world.add(entity, Team(team))
-        self.world.add(entity, Hive())
-        self.world.add(entity, HiveHealth())
-
-    def _generate_hive_stock(self):
-        growth = get_upgrade_tree().hive_growth
-        growth_level = growth.level if growth is not None else 0
-        for team, hive, health in self.world.query(Team, Hive, HiveHealth):
-            if team.name == Team.PLAYER and health.current > 0:
-                hive.generate(self.round, growth_level)
+        self.world.add(entity, Hive(kind=kind))
+        self.world.add(entity, HiveHealth(500 + 150 * (self.round - 1)))
 
     def _capture_destroyed_enemy_hives(self):
         destroyed_hives = [
-            (entity, team)
-            for entity, _, team, _, health in self.world.query(
+            (entity, team, hive)
+            for entity, _, team, hive, health in self.world.query(
                 Entity, Position, Team, Hive, HiveHealth
             )
             if team.name == Team.AI and health.current <= 0
@@ -298,18 +257,19 @@ class GameScreen(Screen):
         if not destroyed_hives:
             return
 
-        growth = get_upgrade_tree().hive_growth
-        growth_level = growth.level if growth is not None else 0
-        for entity, team in destroyed_hives:
-            enemy_position = self._random_enemy_hive_position()
+        # growth = get_upgrade_tree().hive_growth
+        # growth_level = growth.level if growth is not None else 0
+        for entity, team, hive in destroyed_hives:
             team.name = Team.PLAYER
 
-            captured_hive = Hive()
-            captured_hive.generate(self.round, growth_level)
+            captured_hive = Hive(kind=hive.kind)
+            # captured_hive.generate(self.round, growth_level)
             self.world.add(entity, captured_hive)
             self.world.add(entity, HiveHealth())
             wallet.add(HIVE_CAPTURE_FOOD_REWARD)
-            self._spawn_hive(enemy_position[0], enemy_position[1], Team.AI)
+
+            # advance rounds when a hive is captured
+            self._start_next_round()
 
     def _random_enemy_hive_position(self):
         left = self.arena.x + Hive.RADIUS + 16
@@ -317,8 +277,8 @@ class GameScreen(Screen):
         top = self.arena.y + Hive.RADIUS + 16
         bottom = self.arena.y + self.arena.height - Hive.RADIUS - 16
         existing_hives = [
-            position
-            for position, _, _, _ in self.world.query(
+            (position, team)
+            for position, team, _, _ in self.world.query(
                 Position, Team, Hive, HiveHealth
             )
         ]
@@ -328,12 +288,14 @@ class GameScreen(Screen):
             y = random.uniform(top, bottom)
             if all(
                 math.hypot(x - hive.x, y - hive.y)
-                >= HIVE_RESPAWN_MIN_DISTANCE
-                for hive in existing_hives
+                >= (HIVE_RESPAWN_MIN_DISTANCE if team.name == Team.AI
+                    else TERRITORY * 1.5)
+                for (hive, team) in existing_hives
             ):
                 return x, y
 
-        raise RuntimeError("Could not find a separated location for an enemy hive")
+        return x, y # Just return whatever, this should rarely happen and it's
+                    # better to just let the map become more cramped when it does
 
     def _heal_player_for_round(self):
         heal_percent = get_upgrade_tree().round_heal_percent()
@@ -382,16 +344,15 @@ class GameScreen(Screen):
 
         self.world.update(dt)
         self._capture_destroyed_enemy_hives()
-        teams = {
-            team.name
-            for team, _ in self.world.query(Team, Health)
-        }
-        if Team.PLAYER not in teams:
-            self._end("Game over")
-        elif Team.AI not in teams:
-            self.round += 1
-            self._start_next_round()
 
+        # Game over when no player hives exist
+        alive = any(
+            team.name == Team.PLAYER and hp.current > 0
+            for team, _, hp in self.world.query(Team, Hive, HiveHealth)
+        )
+        if not alive:
+            self._end("Game over")
+       
     def _end(self, message):
         self.result = message
         rounds_survived = max(0, self.round - 1)

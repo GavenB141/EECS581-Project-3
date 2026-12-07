@@ -1,14 +1,21 @@
 '''
-name - difficulty.py
-description - oversees game difficulty and damage multipliers 
-first created - 12.3.2026
-updated - 12.3.2026
-name(s) - sakthi,... 
+Name: difficulty.py
+Description: oversees game difficulty and damage multipliers
+Author: Sakthi, Gaven Behrends
+Created: 12.3.2026
+Updated: 12.6.2026
+Last update: Add generation rate multipliers
 '''
 DIFFICULTIES = {
     "Easy": 0.75,
     "Normal": 1.0,
     "Hard": 1.5
+}
+
+GENERATION_MULTIPLIERS = {
+    "Easy": 0.8,
+    "Normal": 1.0,
+    "Hard": 1.1
 }
 
 
@@ -26,12 +33,16 @@ class DifficultySettings:
 
     @property
     def multiplier(self):
-        # teturn the damage for the current mode.
+        # return the damage for the current mode.
         return DIFFICULTIES[self.mode]
 
     def scale_damage(self, damage):
         # convert scaled damage into a whole number of bugs.
         return int(round(damage * self.multiplier))
+
+    def scale_generation(self, rate):
+        # scale the generation rate for enemy bugs
+        return rate * GENERATION_MULTIPLIERS[self.mode]
 
 
 difficulty_settings = DifficultySettings() 
