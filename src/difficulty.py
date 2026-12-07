@@ -18,14 +18,10 @@ GENERATION_MULTIPLIERS = {
     "Hard": 1.4
 }
 
-NPC_MODES = ("Normal", "Smart")
-
-
 class DifficultySettings:
 
     def __init__(self):
         self.mode = "Normal"
-        self.npc_mode = "Normal"
 
     def set_mode(self, mode):
         # validate the selected difficulty.
@@ -36,7 +32,7 @@ class DifficultySettings:
 
     @property
     def smart_npcs(self):
-        return self.mode in NPC_MODES
+        return self.mode in ("Normal", "Hard")
 
     @property
     def multiplier(self):
