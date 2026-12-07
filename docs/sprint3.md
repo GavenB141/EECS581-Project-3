@@ -38,3 +38,11 @@ this sprint, taking creative liberties is encouraged.
 | 11.29.2026 | Round scaling and recovery and Options screen reorganization | 1 |
 | 12.05.2026 | Hive System Implimentation | 2.5 |
 | 12.06.2026 | Improved Documentation | 1 |
+
+## Sakthi Sivasubramanian
+| Date | Item | Hours |
+| :--- | :--- | ---:  |
+| 12.4.2026 | Difficulty Settings | 1 |
+| 12.6.2026 | Bug Movement Speed and Costs | 1.5 |
+| 12.6.2026 | Swarm Formations | 1.5 |
+| 12.6.2026 | Bug Evolution | 0.25 | 
