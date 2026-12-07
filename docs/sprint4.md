@@ -15,7 +15,7 @@ Items with question marks are ideas and not set requirements.
 - Visual polish
   - UI arrangement?
   - Smoother font(s)?
-  - Status icons?
+  - Status icons/VFX?
 - Quality of life
   - Improve ability of player to wrangle their swarms (e.g. a way to quickly merge multiple swarms in an area)
 - Performance optimization?
