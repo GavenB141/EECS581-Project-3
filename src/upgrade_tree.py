@@ -150,6 +150,7 @@ class upgrade_tree:
     def get_round_heal_percent(self):
         return self.round_heal_percent()
 
+    @staticmethod
     def _level(node):
         return node.level if node is not None else 0
 
