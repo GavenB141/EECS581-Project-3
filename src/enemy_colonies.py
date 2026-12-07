@@ -9,6 +9,7 @@ import math
 import random
 
 from battle import Health, HiveHealth, Team
+from bug_stats import BUG_STATS
 from common import TRAVERSABLE, Position
 from hive import Hive
 from swarm_behavior import HoldPoint, SwarmBehaviorType, merge_swarms
@@ -21,6 +22,11 @@ THINK_TIME = 2.0
 ATTACK_RATIO = 1.3  # Ratio to outnumber by before aggression
 RETREAT_RATIO = 0.8  # Enemies run away below this ratio
 ENEMY_SPEED = 100
+
+
+def spawn_threshold(hive: Hive):
+    """Threshold at which enemy hives choose to output their bugs"""
+    return max(1, round(SPAWN_AT / BUG_STATS[hive.kind].cost))
 
 
 class Home:
@@ -65,7 +71,7 @@ class ColonySystem(System):
     def _spawn(self, world, hive_pos, hive):
         """Empty the hive into a new swarm"""
         total = sum(hive.bug_stock.values())
-        if total < SPAWN_AT:
+        if total < spawn_threshold(hive):
             return
         mix = {k: n for k, n, in hive.bug_stock.items() if n > 0}
         for k in mix:

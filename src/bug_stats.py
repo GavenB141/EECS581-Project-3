@@ -20,7 +20,7 @@ class BugStats:
     effect: str
     shot_speed: float
     speed_multiplier: float = 1.0
-    cost: int = 1
+    cost: int = 1 # Hives generate this kind 1/cost as fast
 
 
 BUG_STATS = {
@@ -77,11 +77,3 @@ def swarm_speed_multiplier(counts):
         BUG_STATS[kind].speed_multiplier * count
         for kind, count in counts.items()
     ) / total
-
-
-def recruitment_cost(counts):
-    """calculate the total food cost of recruiting a swarm."""
-    return sum(
-        BUG_STATS[kind].cost * count
-        for kind, count in counts.items()
-    )

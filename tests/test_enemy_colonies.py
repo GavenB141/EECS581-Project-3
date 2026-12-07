@@ -13,6 +13,7 @@ from enemy_colonies import (
     TERRITORY,
     ColonySystem,
     Home,
+    spawn_threshold,
 )
 from game_screen import GameScreen
 from hive import BUG_TYPES, Hive
@@ -70,6 +71,18 @@ class ColonyTest(unittest.TestCase):
             math.hypot(point.x - HIVE_X, point.y - HIVE_Y), TERRITORY
         )
         self.assertEqual(sum(self.hive.bug_stock.values()), 0)
+
+    def test_costlier_hives_release_smaller_swarms(self):
+        spitter_hive = Hive(kind="spitter")
+        threshold = spawn_threshold(spitter_hive)
+        self.assertLess(threshold, spawn_threshold(self.hive))
+
+        spitter_hive.bug_stock["spitter"] = threshold
+        self.colony._spawn(self.world, self.hive_pos, spitter_hive)
+
+        swarms = self._home_swarms()
+        self.assertEqual(len(swarms), 1)
+        self.assertEqual(self.world.get(swarms[0], Health).bugs, threshold)
 
     def test_low_stock_spawns_nothing(self):
         self.hive.bug_stock["biter"] = SPAWN_AT - 1

@@ -4,7 +4,7 @@ import math
 import pyray as rl
 
 from battle import Health, HiveHealth, Team
-from bug_stats import BUG_COLORS,BUG_STATS,recruitment_cost
+from bug_stats import BUG_COLORS, BUG_STATS
 from common import Camera, CameraFollow, Position
 from food import carried_food
 from difficulty import difficulty_settings
@@ -33,7 +33,8 @@ class Hive:
         self.progress = 0.0
 
     def grow(self, dt, rate):
-        self.progress += rate * dt
+        """Generate bugs of this hive's kind. Costlier kinds grow slower."""
+        self.progress += rate / BUG_STATS[self.kind].cost * dt
         whole = int(self.progress)
         self.progress -= whole
         self.bug_stock[self.kind] += whole
@@ -272,12 +273,7 @@ class HiveManagementSystem(System):
             return
         direction, kind = button
         if direction == "max":
-            # As many as stock and food allow, after the other selections
-            others = {k: n for k, n in self.selection.items() if k != kind}
-            budget = self.wallet.stored_food - recruitment_cost(others)
-            cost = BUG_STATS[kind].cost
-            affordable = budget // cost if cost > 0 else self.stock.get(kind, 0)
-            self.selection[kind] = max(0, min(self.stock.get(kind, 0), affordable))
+            self.selection[kind] = self.stock.get(kind, 0)
         elif direction == "increase":
             self.selection[kind] = min(
                 self.stock.get(kind, 0), self.selection.get(kind, 0) + 1
@@ -352,12 +348,6 @@ class HiveManagementSystem(System):
         total = sum(counts.values())
         if total <= 0:
             self._close()
-            return
-
-        # calculate and charge the recruitment cost.
-        cost = recruitment_cost(counts)
-
-        if not self.wallet.spend(cost):
             return
 
         for kind, count in counts.items():
@@ -475,8 +465,7 @@ class HiveManagementSystem(System):
             y = panel.y + 104 + index * self.ROW_HEIGHT
             rl.draw_text(
                 f"{kind.capitalize()}: {self.selection.get(kind, 0)} / "
-                f"{hive.bug_stock.get(kind)} "
-                f"({BUG_STATS[kind].cost} food)",
+                f"{hive.bug_stock.get(kind, 0)}",
                 int(panel.x + 28), int(y + 7), 16, BUG_COLORS[kind],
             )
             for x, width, label in (
@@ -492,28 +481,10 @@ class HiveManagementSystem(System):
                     label, int(x + (width - label_width) / 2),
                     int(y + 4), size, rl.BLACK,
                 )
-        # display recruitment cost.
-        cost = recruitment_cost(self.selection)
-        affordable = self.wallet.stored_food >= cost
-
-        cost_text = f"Total cost: {cost} food"
-
-        if not affordable:
-            cost_text += " (Not enough food)"
-
-        rl.draw_text(
-            cost_text,
-            int(panel.x + 28),
-            int(panel.y + 282),
-            16,
-            rl.YELLOW if affordable else rl.RED
-        )
-
+        selected = sum(self.selection.values())
         confirm = self._confirm_button(panel)
-
         rl.draw_rectangle_rec(
-            confirm,
-            rl.DARKGREEN if affordable and cost > 0 else rl.DARKGRAY
+            confirm, rl.DARKGREEN if selected > 0 else rl.DARKGRAY
         )
         rl.draw_text(
             "Create swarm", int(confirm.x + 29), int(confirm.y + 10), 20, rl.WHITE
