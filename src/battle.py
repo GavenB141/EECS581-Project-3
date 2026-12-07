@@ -38,7 +38,11 @@ FREEZE_SLOW = 0.5
 STATUS_BASE_DURATION = 5.0
 
 DEFAULT_MIX = {"biter": 50, "burner": 20, "chiller": 20, "spitter": 10}
-
+FORMATIONS = {
+    "Standard": (1.0, 1.0),
+    "Offensive": (1.2, 1.1),
+    "Defensive": (0.9, 0.8),
+}
 SAFE_AGAINST = {
     NORMAL: (NORMAL, FIRE, ICE, POISON),
     ON_FIRE: (NORMAL, FIRE),
@@ -75,6 +79,7 @@ class Health:
         self.dot_damage = 0
         self.status_time_left = 5.0
         self.regeneration_progress = 0.0
+        self.formation = "Standard"
 
     @property
     def bugs(self):
@@ -258,6 +263,9 @@ class BattleSystem(System):
         stats = BUG_STATS[kind]
         n = hp.counts[kind]
         damage = self.get_attack_damage(hp, kind, is_enemy)
+        if isinstance(o_hp, Health):
+            defense_multiplier = FORMATIONS[o_hp.formation][1]
+            damage = max(1, round(damage * defense_multiplier))
 
         if stats.shot_speed <= 0: # instant "melee" attack
             if is_hive:
@@ -300,8 +308,12 @@ class BattleSystem(System):
 
     def get_attack_damage(self, hp, kind, is_enemy=False):
         bug_count = hp.counts[kind]
+
         if bug_count <= 0:
             return 0
+
+        # Apply the outgoing damage formation multiplier.
+        formation_multiplier = FORMATIONS[hp.formation][0]
 
         damage = max(
             1,
@@ -309,8 +321,10 @@ class BattleSystem(System):
                 bug_count
                 * BUG_STATS[kind].damage
                 * self._damage_multiplier(kind, is_enemy)
+                * formation_multiplier
             ),
         )
+
         return (
             difficulty_settings.scale_damage(damage)
             if is_enemy

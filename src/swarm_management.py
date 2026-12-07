@@ -10,8 +10,7 @@ import math
 
 import numpy as np
 import pyray as rl
-
-from battle import AttackTimers, FoodDrop, Health, HiveHealth, Team
+from battle import AttackTimers, FoodDrop, Health, HiveHealth, Team, FORMATIONS
 from common import TRAVERSABLE, Camera, CameraFollow, Position, Velocity
 from hive import Hive
 from swarm_behavior import HoldPoint, Movement, PostHoldBehavior, SwarmBehaviorType
@@ -49,6 +48,21 @@ class SwarmManagementSystem(System):
         self._select_behavior()
         self._click_select_swarm(world)
 
+        if rl.is_key_pressed(rl.KeyboardKey.KEY_F):
+            self._cycle_formation(world)
+    def _cycle_formation(self, world):
+        """Cycle through available swarm formations."""
+        health = world.get(self.selected_swarm, Health)
+
+        if not isinstance(health, Health):
+            return
+
+        formations = list(FORMATIONS)
+        index = formations.index(health.formation)
+
+        health.formation = formations[
+            (index + 1) % len(formations)
+        ]
     def _player_hives(self, world):
         return [
             e for e, team, _, hp in world.query(Entity, Team, Hive, HiveHealth)
@@ -176,6 +190,7 @@ class SwarmManagementSystem(System):
             new_health.state = h.state
             new_health.tick_timer = h.tick_timer
             new_health.dot_damage = h.dot_damage
+            new_health.formation = h.formation
             world.add(sub_swarm, new_health)
             world.add(sub_swarm, AttackTimers())
             if isinstance(parts, SwarmParticles):
@@ -239,6 +254,26 @@ class SwarmManagementSystem(System):
                                               control, 17, 1).x
             rl.draw_text_ex(rl.get_font_default(), control,
                             rl.Vector2(draw_x + 5, 10), 17, 1, rl.WHITE)
+        health = world.get(self.selected_swarm, Health)
+
+        if isinstance(health, Health):
+            text = f"[F] Formation: {health.formation}"
+
+            rl.draw_rectangle(
+                8,
+                rl.get_screen_height() - 38,
+                rl.measure_text(text, 18) + 20,
+                30,
+                rl.BLACK
+            )
+
+            rl.draw_text(
+                text,
+                18,
+                rl.get_screen_height() - 32,
+                18,
+                rl.WHITE
+            )
         
 
 def spawn_swarm(world: World, x, y, team, speed=200,

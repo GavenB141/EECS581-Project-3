@@ -57,7 +57,7 @@ class SwarmRenderSystem(System):
             from swarm_behavior import Movement  # local import
             movement = world.get(entity, Movement)
             speed = movement.speed if isinstance(movement, Movement) else 200.0
-            self._step(particles, center, speed, dt)
+            self._step(particles, center, speed, dt, health.formation)
 
     def draw(self, world: World):
         """System.draw implementation"""
@@ -91,8 +91,9 @@ class SwarmRenderSystem(System):
                 ok = (x >= 0) & (x < self.width) & (y >= 0) & (y < self.height)
                 self.canvas[y[ok], x[ok]] = color
 
-    def _step(self, state: "SwarmParticles", center: np.ndarray, speed, dt: float):
-        """Moves particles in `state`"""
+    def _step(self, state: "SwarmParticles",
+              center: np.ndarray, speed, dt: float,
+              formation="Standard"):
         
         # Helps bugs keep up more visually while keeping a bit of movement lag
         FOLLOW = 0.5
@@ -103,7 +104,29 @@ class SwarmRenderSystem(System):
             
         state.phase += state.wobble_speed * dt
         wobble = np.stack([np.sin(state.phase), np.cos(state.phase * 1.3)], axis=1) * 3.0
-        target = center + state.home + wobble
+        # adjust particle positions based on swarm formation.
+        home = state.home.copy()
+        radius = swarm_radius(len(home))
+
+        if formation == "Offensive":
+            # Create a wedge-shaped offensive formation.
+            home[:, 1] *= np.clip(
+                1.0 - home[:, 0] / radius,
+                0.0,
+                2.0
+            )
+            home[:, 0] *= 1.4
+
+        elif formation == "Defensive":
+            # Arrange bugs into a compact defensive ring.
+            angles = np.arctan2(home[:, 1], home[:, 0])
+
+            home = np.stack(
+                [np.cos(angles), np.sin(angles)],
+                axis=1
+            ) * radius * 0.7
+
+        target = center + home + wobble
         step = (target - state.pos) * min(1.0, 6.0 * dt)
         dist = np.linalg.norm(step, axis=1)
         limit = speed * dt
