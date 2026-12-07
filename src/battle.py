@@ -11,7 +11,7 @@ import math
 import random
 from dataclasses import dataclass
 
-from bug_stats import BUG_STATS, FIRE, ICE, NORMAL, POISON, attack_reach, swarm_radius
+from bug_stats import BUG_STATS, FIRE, ICE, NORMAL, POISON, attack_reach, kind_range, swarm_radius
 from common import Position
 from difficulty import difficulty_settings
 from projectile_renderer import ProjectileRenderSystem
@@ -58,6 +58,19 @@ class Team:
 
     def __init__(self, name):
         self.name = name
+
+def range_bonus_for(team_name):
+    """Attack Range upgrade bonus; only the player benefits."""
+    if team_name != Team.PLAYER:
+        return 0.0
+    return get_upgrade_tree().range_bonus()
+
+def max_bugs_for(team_name, hp):
+    """Swarm size cap, including the player's Max Health upgrade."""
+    if team_name != Team.PLAYER:
+        return hp.max_bugs
+    return max(hp.max_bugs,
+               round(hp.max_bugs * get_upgrade_tree().max_health_multiplier()))
 
 def split_bugs(total, weights):
     weight_sum = sum(weights.values())
@@ -171,6 +184,9 @@ class BattleSystem(System):
             if hp.bugs <= 0:
                 continue
             slow = FREEZE_SLOW if hp.state == FREEZING else 1.0
+            if team.name == Team.PLAYER:
+                # Attack Speed upgrade: cooldowns tick down faster
+                slow *= get_upgrade_tree().attack_speed_multiplier()
             for kind, n in hp.counts.items():
                 if n <= 0:
                     continue
@@ -221,9 +237,9 @@ class BattleSystem(System):
             if team.name != Team.PLAYER or hp.bugs <= 0:
                 hp.regeneration_progress = 0.0
                 continue
-            if hp.bugs >= hp.max_bugs:
+            cap = max_bugs_for(team.name, hp)
+            if hp.bugs >= cap:
                 hp.regeneration_progress = 0.0
-                continue
 
             hp.regeneration_progress += dt * regeneration_rate
             recovered = int(hp.regeneration_progress)
@@ -231,18 +247,19 @@ class BattleSystem(System):
                 continue
 
             previous_bugs = hp.bugs
-            hp.bugs = min(hp.max_bugs, previous_bugs + recovered)
+            hp.bugs = min(cap, previous_bugs + recovered)
             hp.regeneration_progress -= hp.bugs - previous_bugs
 
     def _find_target(self, world, pos, team, hp, kind):
         """Nearest enemy within the reach of this bug kind"""
+        bonus = range_bonus_for(team.name)
         nearest = None
         nearest_dist = math.inf
         for o_pos, o_team, o_hp in world.query(Position, Team, Health):
             if o_team.name == team.name or o_hp.bugs <= 0:
                 continue
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
-            if dist <= attack_reach(kind,hp.bugs,o_hp.bugs) and dist < nearest_dist:
+            if (dist <= attack_reach(kind, hp.bugs, o_hp.bugs, bonus) and dist < nearest_dist):
                 nearest = (o_pos, o_hp, False)
                 nearest_dist = dist
         from hive import Hive  # local import
@@ -252,7 +269,7 @@ class BattleSystem(System):
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
             # attack_reach assumes two swarms for computing radii.
             # compute using the hive radius directly instead
-            hive_reach = swarm_radius(hp.bugs) + hive.radius + BUG_STATS[kind].range
+            hive_reach = (swarm_radius(hp.bugs) + hive.radius + kind_range(kind, bonus))
             if dist <= hive_reach and dist < nearest_dist:
                 nearest = (o_pos, o_hp, True)
                 nearest_dist = dist
@@ -371,8 +388,10 @@ class BattleSystem(System):
     def _damage_multiplier(kind, is_enemy):
         if is_enemy:
             return 1.0
-        damage_upgrade = get_upgrade_tree().damage_upgrades[kind]
-        return 1.0 + damage_upgrade.level * DAMAGE_INCREASE_PER_LEVEL
+        tree = get_upgrade_tree()
+        bonus = tree.damage_upgrades[kind].level * DAMAGE_INCREASE_PER_LEVEL
+        bonus += tree.general_damage_bonus()
+        return 1.0 + bonus
 
     def _hit(self, hp, damage, effect, is_enemy=False):
         """Land an attack on a target"""

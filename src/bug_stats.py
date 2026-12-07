@@ -49,17 +49,23 @@ def swarm_radius(n: int) -> float:
     """Decide swarm radius based on size"""
     return 4.0 + 2.5 * math.sqrt(n)
 
-def attack_reach(kind: str, attacking_bugs: int, defending_bugs: int):
+def kind_range(kind: str, range_bonus: float = 0.0) -> float:
+    """Range of a bug kind. The bonus only helps ranged bugs, not biters."""
+    base = BUG_STATS[kind].range
+    return base + range_bonus if base > 0 else base
+
+def attack_reach(kind: str, attacking_bugs: int, defending_bugs: int,
+                 range_bonus: float = 0.0):
     """Effective attack range accounting for swarm radius"""
     reach = swarm_radius(attacking_bugs)
     reach += swarm_radius(defending_bugs)
-    reach += BUG_STATS[kind].range
+    reach += kind_range(kind, range_bonus)
     return reach
 
-def engagement_range(swarm, defending_bugs: int):
+def engagement_range(swarm, defending_bugs: int, range_bonus: float = 0.0):
     """How close to get to an enemy so all bug types in the swarm attack"""
     return min(attack_reach(
-        k, swarm.bugs, defending_bugs
+        k, swarm.bugs, defending_bugs, range_bonus
     ) for k, n in swarm.counts.items() if n > 0)
 
 def max_range(swarm):

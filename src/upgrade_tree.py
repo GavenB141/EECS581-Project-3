@@ -9,6 +9,11 @@ DAMAGE_INCREASE_PER_LEVEL = 0.1
 STATUS_DURATION_INCREASE_PER_LEVEL = 1.0
 UPGRADE_COST_REDUCTION = 0.25
 HEALTH_REGENERATION_PER_LEVEL = 1.0
+ATTACK_SPEED_INCREASE_PER_LEVEL = 0.10  
+GENERAL_DAMAGE_INCREASE_PER_LEVEL = 0.05  
+ATTACK_RANGE_INCREASE_PER_LEVEL = 10.0  
+SWARM_SPEED_INCREASE_PER_LEVEL = 0.10   
+MAX_HEALTH_INCREASE_PER_LEVEL = 0.10
 
 
 class upgrade:
@@ -61,6 +66,11 @@ class upgrade_tree:
         self.round_recovery = None
         self.health_regeneration = None
         self.hive_growth = None
+        self.attack_speed = None
+        self.damage = None
+        self.attack_range = None
+        self.swarm_speed = None
+        self.max_health = None
         self.damage_upgrades = {}
         self.status_duration_upgrades = {}
 
@@ -68,7 +78,9 @@ class upgrade_tree:
         root = upgrade("Attack Speed", 3, 10, 1.2, None)
         self.root = root
         damage = root.add_child(upgrade("Damage", 5, 15, 1.3, root))
-        damage.add_child(upgrade("Attack Range", 3, 20, 1.3, damage))
+        self.attack_range = damage.add_child(
+            upgrade("Attack Range", 3, 20, 1.3, damage)
+        )
         swarm_speed = root.add_child(upgrade("Swarm Speed", 3, 15, 1.2, root))
         self.hive_growth = swarm_speed.add_child(
             upgrade("Hive Growth", 5, 25, 1.5, swarm_speed)
@@ -123,6 +135,10 @@ class upgrade_tree:
                 )
             ),
         }
+        self.attack_speed = root
+        self.damage = damage
+        self.swarm_speed = swarm_speed
+        self.max_health = max_health
         self.round_heal = self.round_recovery
         return self
 
@@ -133,6 +149,28 @@ class upgrade_tree:
 
     def get_round_heal_percent(self):
         return self.round_heal_percent()
+
+    def _level(node):
+        return node.level if node is not None else 0
+
+    def attack_speed_multiplier(self):
+        return 1.0 + (self._level(self.attack_speed)
+                      * ATTACK_SPEED_INCREASE_PER_LEVEL)
+
+    def general_damage_bonus(self):
+        return self._level(self.damage) * GENERAL_DAMAGE_INCREASE_PER_LEVEL
+
+    def range_bonus(self):
+        return (self._level(self.attack_range)
+                * ATTACK_RANGE_INCREASE_PER_LEVEL)
+
+    def swarm_speed_multiplier(self):
+        return 1.0 + (self._level(self.swarm_speed)
+                      * SWARM_SPEED_INCREASE_PER_LEVEL)
+
+    def max_health_multiplier(self):
+        return 1.0 + (self._level(self.max_health)
+                      * MAX_HEALTH_INCREASE_PER_LEVEL)
 
 
 active_upgrade_tree = upgrade_tree().build_tree()
