@@ -187,14 +187,13 @@ class BattleSystem(System):
                 self._launch_attack(pos, hp, kind, team.name == Team.AI, *target)
 
         # Drop food for dead swarms before they are deleted.
-        from food import CarryingFood, spawn_food, wallet
+        from food import CarryingFood, spawn_food
         for entity, pos, team, hp, drop in world.query(
             Entity, Position, Team, Health, FoodDrop
         ):
             if hp.bugs <= 0 and drop.amount > 0:
                 carrying = world.get(entity, CarryingFood)
                 if team.name == Team.PLAYER:
-                    wallet.uncollect(drop.amount)
                     if isinstance(carrying, CarryingFood):
                         continue
                 spawn_food(world, pos.x, pos.y, drop.amount)

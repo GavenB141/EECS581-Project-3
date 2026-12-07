@@ -17,7 +17,6 @@ from battle import (
     FREEZE_SLOW,
     NORMAL,
     BattleSystem,
-    FoodDrop,
     Health,
     HiveHealth,
     Team,
@@ -36,7 +35,7 @@ from common import (
 )
 from difficulty import difficulty_settings
 from enemy_colonies import TERRITORY, ColonySystem
-from food import FoodSystem, wallet
+from food import FoodSystem, carried_food, wallet
 from hive import (
     BUG_TYPES,
     Hive,
@@ -161,7 +160,7 @@ class GameScreen(Screen):
                 f"Swarm size: {selected_health.bugs}",
                 ("Health regeneration: "
                 f"{tree.health_regeneration.level * HEALTH_REGENERATION_PER_LEVEL:g}"
-                "bugs/s"),
+                " bugs/s"),
                 f"Round heal: {tree.round_heal_percent():g}% max health",
                 f"Hive growth: +{hive_gen_rate(Team.PLAYER, self.round)} bugs/s",
             )
@@ -185,7 +184,7 @@ class GameScreen(Screen):
         self.round = 1
         self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
-        self.food_starting_balance = wallet.collected_food + wallet.stored_food
+        self.food_starting_balance = wallet.stored_food
         wallet.start_run()
         self.world = World()
         
@@ -280,7 +279,7 @@ class GameScreen(Screen):
             # captured_hive.generate(self.round, growth_level)
             self.world.add(entity, captured_hive)
             self.world.add(entity, HiveHealth())
-            wallet.add(HIVE_CAPTURE_FOOD_REWARD)
+            wallet.bank(HIVE_CAPTURE_FOOD_REWARD)
 
             # advance rounds when a hive is captured
             self._start_next_round()
@@ -388,11 +387,7 @@ class GameScreen(Screen):
             draw_swarm_hud(self.world)
             self.battle_system.draw(self.world)
 
-        carried = 0
-        for behavior, food_drop in self.world.query(SwarmBehaviorType, FoodDrop):
-            if behavior == SwarmBehaviorType.KEYBOARD_CONTROL:
-                carried = food_drop.amount
-                break
+        carried = carried_food(self.world)
 
         screen_width = rl.get_screen_width()
         scale_x = screen_width / 800

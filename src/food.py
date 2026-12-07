@@ -12,10 +12,9 @@ from world import Entity, System
 
 
 class Wallet:
-    """Track carried and banked food across matches."""
+    """Persistent banked food. Carried food lives on each swarm's FoodDrop."""
 
     def __init__(self):
-        self.collected_food = 0
         self.stored_food = 0
         self.run_stored = 0
 
@@ -38,37 +37,39 @@ class Wallet:
     def start_run(self):
         self.run_stored = 0
 
-    def collect(self, amount):
-        self.collected_food += amount
-
-    def uncollect(self, amount):
-        self.collected_food = max(0, self.collected_food - amount)
-
-    def add(self, amount):
-        self.collect(amount)
-
-    def deposit(self, world_or_amount=None, entity=None):
-        if hasattr(world_or_amount, "get") and entity is not None:
-            carried = world_or_amount.get(entity, FoodDrop)
-            if not isinstance(carried, FoodDrop):
-                return 0
-            amount = carried.amount
-            carried.amount = 0
-        else:
-            amount = self.collected_food if world_or_amount is None else world_or_amount
-            amount = min(max(0, amount), self.collected_food)
+    def bank(self, amount):
+        """Add food straight to storage. Returns the amount banked."""
         if amount <= 0:
             return 0
-        self.collected_food = max(0, self.collected_food - amount)
         self.stored_food += amount
         self.run_stored += amount
         return amount
+
+    def deposit(self, world, entity):
+        """Move a swarm's carried FoodDrop into storage. Returns the amount moved."""
+        carried = world.get(entity, FoodDrop)
+        if not isinstance(carried, FoodDrop):
+            return 0
+        amount = carried.amount
+        carried.amount = 0
+        return self.bank(amount)
 
     def spend(self, amount):
         if self.stored_food < amount:
             return False
         self.stored_food -= amount
         return True
+
+
+def carried_food(world):
+    """Food carried by the controlled swarm. For display only;
+    banking goes through each swarm's own FoodDrop."""
+    from swarm_behavior import SwarmBehaviorType
+
+    for behavior, drop in world.query(SwarmBehaviorType, FoodDrop):
+        if behavior == SwarmBehaviorType.KEYBOARD_CONTROL:
+            return drop.amount
+    return 0
 
 
 class Food:
@@ -166,8 +167,6 @@ class FoodSystem(System):
                     drop = FoodDrop(0)
                     world.add(swarm_entity, drop)
                 drop.amount += food.value
-                if team.name == Team.PLAYER:
-                    self.wallet.collect(food.value)
                 if behavior == SwarmBehaviorType.GATHER:
                     world.add(swarm_entity, CarryingFood(food_entity))
                 else:
@@ -182,8 +181,7 @@ class FoodSystem(System):
                         hive_position.y - food_position.y,
                     ) <= Hive.RADIUS + 7
                 ):
-                    self.wallet.collect(food.value)
-                    self.wallet.deposit(food.value)
+                    self.wallet.bank(food.value)
                     world.delete_entity(food_entity)
                     break
 

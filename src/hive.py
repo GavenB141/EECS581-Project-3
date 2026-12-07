@@ -6,6 +6,7 @@ import pyray as rl
 from battle import Health, HiveHealth, Team
 from bug_stats import BUG_COLORS
 from common import Camera, CameraFollow, Position
+from food import carried_food
 from difficulty import difficulty_settings
 from swarm_renderer import swarm_radius
 from upgrade_tree import get_upgrade_tree
@@ -379,7 +380,7 @@ class HiveManagementSystem(System):
         rl.draw_rectangle_rec(close, rl.DARKGRAY)
         rl.draw_text("X", int(close.x + 9), int(close.y + 5), 20, rl.WHITE)
         rl.draw_text(
-            f"Collected Food: {self.wallet.collected_food}",
+            f"Carried Food: {carried_food(world)}",
             int(panel.x + 28), int(panel.y + 50), 16, rl.YELLOW,
         )
         rl.draw_text(
