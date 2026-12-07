@@ -1,9 +1,9 @@
 '''
 Name: bug_stats.py
 Description: Bug stats by swarm composition
-Author: Gaven Behrends
+Author: Gaven Behrends and Sakthi 
 Created: 12.5.2026
-Updated: Never
+Updated: december 9 
 '''
 
 import math
@@ -14,17 +14,28 @@ FIRE, ICE, POISON = "fire", "ice", "poison"
 
 @dataclass(frozen=True)
 class BugStats:
-    damage: float # per bug
-    range: float # 0 = melee, otherwise appears as a projectile
+    damage: float
+    range: float
     cooldown: float
-    effect: str # NORMAL / FIRE / ICE / POISON
+    effect: str
     shot_speed: float
+    speed_multiplier: float = 1.0
+    cost: int = 1
+
 
 BUG_STATS = {
-    "biter":   BugStats(0.20, 0, 0.5, NORMAL, 0),
-    "burner":  BugStats(0.12, 120, 0.7, FIRE, 300),
-    "chiller": BugStats(0.10, 160, 0.7, ICE, 300),
-    "spitter": BugStats(0.08, 240, 0.9, POISON, 400),
+    "biter": BugStats(
+        0.20, 0, 0.5, NORMAL, 0, 1.00, 1
+    ),
+    "burner": BugStats(
+        0.12, 120, 0.7, FIRE, 300, 1.10, 2
+    ),
+    "chiller": BugStats(
+        0.10, 160, 0.7, ICE, 300, 0.85, 3
+    ),
+    "spitter": BugStats(
+        0.08, 240, 0.9, POISON, 400, 1.20, 4
+    ),
 }
 
 BUG_COLORS = {
@@ -55,3 +66,22 @@ def max_range(swarm):
     """Longest range possessed by a bug type in the swarm"""
     return max((BUG_STATS[k].range for k, n in swarm.counts.items() if n > 0),
                default=0)
+def swarm_speed_multiplier(counts):
+    """calculate movement speed based on swarm composition."""
+    total = sum(counts.values())
+
+    if total <= 0:
+        return 1.0
+
+    return sum(
+        BUG_STATS[kind].speed_multiplier * count
+        for kind, count in counts.items()
+    ) / total
+
+
+def recruitment_cost(counts):
+    """calculate the total food cost of recruiting a swarm."""
+    return sum(
+        BUG_STATS[kind].cost * count
+        for kind, count in counts.items()
+    )

@@ -1,7 +1,7 @@
 '''
 Name: swarm_behavior.py
 Description: Components and systems for resolving swarm interactions.
-Author: Anthony Tran, Gaven Behrends
+Author: Anthony Tran, Gaven Behrends , Sakthi 
 Created: 11.10.2026
 Revised: 12.6.2026
 Last update: GATHER behavior
@@ -13,7 +13,7 @@ import numpy as np
 import pyray as rl
 
 from battle import FoodDrop, Health, HiveHealth, Team
-from bug_stats import engagement_range
+from bug_stats import engagement_range , swarm_speed_multiplier
 from common import Position, Velocity
 from food import Food
 from hive import Hive
@@ -28,6 +28,10 @@ GATHER_RETURN_THRESH = 1
 class Movement:
     def __init__(self, speed):
         self.speed = speed
+
+    def speed_for(self, health):
+        """return movement speed based on the current bug composition"""
+        return self.speed * swarm_speed_multiplier(health.counts) 
 
 
 class SwarmBehaviorType(Enum):
@@ -105,8 +109,8 @@ class SwarmBehaviorSystem(System):
                 # Move closer
                 dx = target.x - position.x
                 dy = target.y - position.y
-                velocity.x = dx * movement.speed / target_distance
-                velocity.y = dy * movement.speed / target_distance
+                velocity.x = dx * movement.speed_for(health) / target_distance
+                velocity.y = dy * movement.speed_for(health) / target_distance
 
     def _chase(self, world):
         """
@@ -167,7 +171,7 @@ class SwarmBehaviorSystem(System):
             dx = target.x - position.x
             dy = target.y - position.y
             if target_distance > 1e-6:
-                step = max(0.0, min(movement.speed, target_distance - stop_distance))
+                step = max(0.0, min(movement.speed_for(health) , target_distance - stop_distance))
                 velocity.x = dx * step / target_distance
                 velocity.y = dy * step / target_distance
 
@@ -226,7 +230,7 @@ class SwarmBehaviorSystem(System):
             # Set velocity to chase
             dx = target.x - position.x
             dy = target.y - position.y
-            step = max(0.0, min(movement.speed, target_distance - stop_distance))
+            step = max(0.0, min(movement.speed_for(health) , target_distance - stop_distance))
             velocity.x = dx * step / target_distance
             velocity.y = dy * step / target_distance
 
@@ -276,8 +280,8 @@ class SwarmBehaviorSystem(System):
                 continue
             dx = target.x - position.x
             dy = target.y - position.y
-            velocity.x = dx * movement.speed / target_dist
-            velocity.y = dy * movement.speed / target_dist
+            velocity.x = dx * movement.speed_for(health) / target_dist
+            velocity.y = dy * movement.speed_for(health) / target_dist
 
     def _keyboard(self, world):
         """
@@ -300,8 +304,8 @@ class SwarmBehaviorSystem(System):
                 dy += 1
             magnitude = math.hypot(dx, dy)
             if magnitude != 0:
-                dx = (dx / magnitude) * movement.speed
-                dy = (dy / magnitude) * movement.speed
+                dx = (dx / magnitude) * movement.speed_for(health)
+                dy = (dy / magnitude) * movement.speed_for(health)
             velocity.x = dx
             velocity.y = dy
 

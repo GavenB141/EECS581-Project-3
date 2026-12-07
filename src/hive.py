@@ -4,7 +4,7 @@ import math
 import pyray as rl
 
 from battle import Health, HiveHealth, Team
-from bug_stats import BUG_COLORS
+from bug_stats import BUG_COLORS,BUG_STATS,recruitment_cost
 from common import Camera, CameraFollow, Position
 from food import carried_food
 from difficulty import difficulty_settings
@@ -313,6 +313,13 @@ class HiveManagementSystem(System):
         if total <= 0:
             self._close()
             return
+
+        # calculate and charge the recruitment cost.
+        cost = recruitment_cost(counts)
+
+        if not self.wallet.spend(cost):
+            return
+
         for kind, count in counts.items():
             hive.bug_stock[kind] -= count
         from swarm_behavior import SwarmBehaviorType
@@ -391,8 +398,9 @@ class HiveManagementSystem(System):
             y = panel.y + 104 + index * self.ROW_HEIGHT
             rl.draw_text(
                 f"{kind.capitalize()}: {self.selection.get(kind, 0)} / "
-                f"{hive.bug_stock.get(kind, 0)}",
-                int(panel.x + 28), int(y + 7), 18, rl.WHITE,
+                f"{hive.bug_stock.get(kind, 0)} "
+                f"({BUG_STATS[kind].cost} food)",
+                int(panel.x + 28), int(y + 7), 16, rl.WHITE,
             )
             for x, width, label in (
                 (panel.x + 278, 34, "-"),
@@ -407,8 +415,29 @@ class HiveManagementSystem(System):
                     label, int(x + (width - label_width) / 2),
                     int(y + 4), size, rl.BLACK,
                 )
+        # display recruitment cost.
+        cost = recruitment_cost(self.selection)
+        affordable = self.wallet.stored_food >= cost
+
+        cost_text = f"Total cost: {cost} food"
+
+        if not affordable:
+            cost_text += " (Not enough food)"
+
+        rl.draw_text(
+            cost_text,
+            int(panel.x + 28),
+            int(panel.y + 282),
+            16,
+            rl.YELLOW if affordable else rl.RED
+        )
+
         confirm = self._confirm_button(panel)
-        rl.draw_rectangle_rec(confirm, rl.DARKGREEN)
+
+        rl.draw_rectangle_rec(
+            confirm,
+            rl.DARKGREEN if affordable and cost > 0 else rl.DARKGRAY
+        )
         rl.draw_text(
             "Create swarm", int(confirm.x + 29), int(confirm.y + 10), 20, rl.WHITE
         )
