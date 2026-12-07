@@ -39,3 +39,9 @@ We spoke with the TA briefly and were informed that she would not be at our next
 | Date | Item | Hours |
 | :--- | :--- | ---:  |
 | 11.15.2026 | Implemented Basic Upgrade and Upgrade Tree Classes | 2 |
+
+# Cooper Fish
+| Date | Item | Hours |
+| :--- | :--- | ---:  |
+| 11.10.2026 | Create battle.py | 2 |
+| 11.10.2026 | Implement BattleGameScreen and update main function | .5 |

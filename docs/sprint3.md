@@ -58,5 +58,10 @@ this sprint, taking creative liberties is encouraged.
 | :--- | :--- | ---:  |
 | 12.6.2026 | Upgrades Implemented and Fixed | 3 |
 
+# Cooper Fish
+| Date | Item | Hours |
+| :--- | :--- | ---:  |
+| 11.1.2026 | Added NPC modes to difficulties | 1.5 |
+
 
 

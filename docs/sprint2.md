@@ -27,3 +27,9 @@
 | Date | Item | Hours |
 | :--- | :--- | ---:  |
 | 11.22.2026 | Swarm Render System | 4 |
+
+# Cooper Fish
+| Date | Item | Hours |
+| :--- | :--- | ---:  |
+| 11.20.2026 | Added attack types | 2.5 |
+| 11.30.2026 | Added too attack type logic | 2 |
