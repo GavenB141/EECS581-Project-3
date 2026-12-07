@@ -23,5 +23,6 @@ Items with question marks are ideas and not set requirements.
   - Bug types?
   - Upgrade depth?
   - Map elements?
+- Code organization?
 
 # Hours Logged
