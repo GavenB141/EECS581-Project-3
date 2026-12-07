@@ -78,7 +78,7 @@ class SwarmRenderSystem(System):
         draw_auras(world)
         rl.update_texture(self.texture, self._pixels)
         rl.draw_texture(self.texture, int(origin[0]), int(origin[1]), rl.WHITE)
-        # draw_swarm_hud(world)
+        draw_swarm_hud(world)
         
     def _paint(self, pos: np.ndarray, color, size: int = 3):
         """Draws particles at positions in `pos`"""
@@ -164,33 +164,33 @@ def draw_swarm_hud(world: World):
     for position, team, health in world.query(
         Position, Team, Health
     ):
-        health_ratio = (
-            max(0.0, min(1.0, health.bugs / health.max_bugs))
-            if health.max_bugs > 0
-            else 0.0
-        )
-        bar_width = 36
-        bar_height = 5
-        bar = rl.Rectangle(
-            position.x - bar_width / 2,
-            position.y - 25,
-            bar_width,
-            bar_height,
-        )
-        rl.draw_rectangle_rec(bar, rl.DARKGRAY)
-        health_bar = rl.Rectangle(
-            bar.x,
-            bar.y,
-            bar_width * health_ratio,
-            bar_height,
-        )
-        health_color = rl.Color(
-            round(255 * (1 - health_ratio)),
-            round(255 * health_ratio),
-            0,
-            255,
-        )
-        rl.draw_rectangle_rec(health_bar, health_color)
+        # health_ratio = (
+        #     max(0.0, min(1.0, health.bugs / health.max_bugs))
+        #     if health.max_bugs > 0
+        #     else 0.0
+        # )
+        # bar_width = 36
+        # bar_height = 5
+        # bar = rl.Rectangle(
+        #     position.x - bar_width / 2,
+        #     position.y - 25,
+        #     bar_width,
+        #     bar_height,
+        # )
+        # rl.draw_rectangle_rec(bar, rl.DARKGRAY)
+        # health_bar = rl.Rectangle(
+        #     bar.x,
+        #     bar.y,
+        #     bar_width * health_ratio,
+        #     bar_height,
+        # )
+        # health_color = rl.Color(
+        #     round(255 * (1 - health_ratio)),
+        #     round(255 * health_ratio),
+        #     0,
+        #     255,
+        # )
+        # rl.draw_rectangle_rec(health_bar, health_color)
         if health.state != NORMAL:
             rl.draw_text(
                 health.state,
