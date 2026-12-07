@@ -13,6 +13,11 @@ from upgrade_tree import get_upgrade_tree
 from world import Entity, System, World
 
 BUG_TYPES = tuple(BUG_COLORS)
+EVOLUTION_COSTS = {
+    "burner": 3,
+    "chiller": 4,
+    "spitter": 5,
+}
 
 
 class Hive:
@@ -32,6 +37,29 @@ class Hive:
         whole = int(self.progress)
         self.progress -= whole
         self.bug_stock[self.kind] += whole
+
+    def can_evolve(self, kind, wallet, reserved_biters=0):
+        """Check whether a biter can evolve."""
+        return (
+            kind in EVOLUTION_COSTS
+            and self.bug_stock["biter"] > reserved_biters
+            and wallet.stored_food >= EVOLUTION_COSTS[kind]
+        )
+
+    def evolve(self, kind, wallet, reserved_biters=0):
+        """Convert one biter into a specialized bug."""
+        if not self.can_evolve(kind, wallet, reserved_biters):
+            return False
+
+        if not wallet.spend(EVOLUTION_COSTS[kind]):
+            return False
+
+        self.bug_stock["biter"] -= 1
+        self.bug_stock[kind] += 1
+
+        return True
+
+    
 
 
 def hive_gen_rate(team, round_number):
@@ -159,7 +187,7 @@ class HiveManagementSystem(System):
     """Opens the player hive menu and spawns swarms from selected stock."""
 
     PANEL_WIDTH = 440
-    PANEL_HEIGHT = 420
+    PANEL_HEIGHT = 480
     ROW_HEIGHT = 48
     MENU_BUTTON = rl.MouseButton.MOUSE_BUTTON_LEFT
 
@@ -278,6 +306,13 @@ class HiveManagementSystem(System):
         self._held_button = None
         if not pressed:
             return
+
+        # Handle evolution button clicks.
+        for kind, rect in self._evolution_buttons(panel):
+            if rl.check_collision_point_rec(mouse, rect):
+                self._evolve(world, kind)
+                return
+
         if rl.check_collision_point_rec(mouse, panel):
             if rl.check_collision_point_rec(mouse, self._close_button(panel)):
                 self._close()
@@ -340,7 +375,42 @@ class HiveManagementSystem(System):
             bugs=total,
         )
         self._close()
+    def _unlocked_evolutions(self, world):
+        """Find specialized variants unlocked through conquest."""
+        return {
+            hive.kind
+            for team, hive, health in world.query(
+                Team, Hive, HiveHealth
+            )
+            if team.name == Team.PLAYER
+            and health.current > 0
+        }
 
+    def _evolution_buttons(self, panel):
+        """Generate buttons for each specialized bug."""
+        for index, kind in enumerate(EVOLUTION_COSTS):
+            rect = rl.Rectangle(
+                panel.x + 28 + index * 128,
+                panel.y + 425,
+                122,
+                34
+            )
+            yield kind, rect
+
+    def _evolve(self, world, kind):
+        """Evolve a bug in the currently opened hive."""
+        hive = world.get(self.open_hive, Hive)
+
+        if not isinstance(hive, Hive):
+            return
+
+        if kind not in self._unlocked_evolutions(world):
+            return
+
+        reserved = self.selection.get("biter", 0)
+
+        if hive.evolve(kind, self.wallet, reserved):
+            self.stock = dict(hive.bug_stock)
     def _panel(self):
         return rl.Rectangle(
             (rl.get_screen_width() - self.PANEL_WIDTH) / 2,
@@ -453,6 +523,48 @@ class HiveManagementSystem(System):
             rl.draw_rectangle_rec(upgrade, rl.DARKBLUE)
             rl.draw_text(
                 "Upgrades", int(upgrade.x + 47), int(upgrade.y + 10), 20, rl.WHITE
+            )
+        # Display evolution controls.
+        rl.draw_text(
+            "Evolve 1 unselected biter (food)",
+            int(panel.x + 28),
+            int(panel.y + 402),
+            16,
+            rl.WHITE
+        )
+
+        unlocked = self._unlocked_evolutions(world)
+        reserved = self.selection.get("biter", 0)
+
+        for kind, rect in self._evolution_buttons(panel):
+            available = (
+                kind in unlocked
+                and hive.can_evolve(
+                    kind, self.wallet, reserved
+                )
+            )
+
+            rl.draw_rectangle_rec(
+                rect,
+                rl.DARKGREEN if available else rl.DARKGRAY
+            )
+
+            if kind not in unlocked:
+                label = f"{kind.capitalize()}: Locked"
+            else:
+                label = (
+                    f"{kind.capitalize()} "
+                    f"({EVOLUTION_COSTS[kind]})"
+                )
+
+            width = rl.measure_text(label, 14)
+
+            rl.draw_text(
+                label,
+                int(rect.x + (rect.width - width) / 2),
+                int(rect.y + 10),
+                14,
+                rl.WHITE
             )
 
     def _draw_hive_indicator(self, world):
