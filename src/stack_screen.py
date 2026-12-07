@@ -130,7 +130,9 @@ class TitleScreen(Screen):
         )
         
         # 2. Draw title text on top of the background
-        rl.draw_text("Buggy Game", 280, 100, 30, rl.GREEN)
+        width = rl.measure_text("Buggy Game", 30)
+        x = rl.get_screen_width() // 2 - width // 2
+        rl.draw_text("Buggy Game", x, 100, 30, rl.GREEN)
         
         # 3. Call super().render() to draw the buttons on top of everything else
         super().render()
