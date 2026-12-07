@@ -4,7 +4,7 @@ Description: Battle system
 Author: Cooper Fish, Gaven Behrends
 Created: 11.10.2026
 Updated: 12.6.2026
-latest update: Rebalance DOTs
+latest update: add npc modes
 '''
 
 import math
@@ -238,8 +238,11 @@ class BattleSystem(System):
         """Nearest enemy within the reach of this bug kind"""
         nearest = None
         nearest_dist = math.inf
+        smart = team.name == Team.AI and difficulty_settings.smart_npcs
         for o_pos, o_team, o_hp in world.query(Position, Team, Health):
             if o_team.name == team.name or o_hp.bugs <= 0:
+                continue
+            if smart and BUG_STATS[kind].effect not in SAFE_AGAINST[o_hp.state]:
                 continue
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
             if dist <= attack_reach(kind,hp.bugs,o_hp.bugs) and dist < nearest_dist:

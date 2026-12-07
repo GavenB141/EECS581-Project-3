@@ -1,10 +1,10 @@
 '''
 Name: difficulty.py
 Description: oversees game difficulty and damage multipliers
-Author: Sakthi, Gaven Behrends
+Author: Sakthi, Gaven Behrends, Cooper Fish
 Created: 12.3.2026
 Updated: 12.6.2026
-Last update: Add generation rate multipliers
+Last update: Add NPC modes to difficulty settings
 '''
 DIFFICULTIES = {
     "Easy": 0.75,
@@ -18,11 +18,14 @@ GENERATION_MULTIPLIERS = {
     "Hard": 1.4
 }
 
+NPC_MODES = ("Normal", "Smart")
+
 
 class DifficultySettings:
 
     def __init__(self):
         self.mode = "Normal"
+        self.npc_mode = "Normal"
 
     def set_mode(self, mode):
         # validate the selected difficulty.
@@ -30,6 +33,10 @@ class DifficultySettings:
             raise ValueError("invalid difficulty mode")
 
         self.mode = mode
+
+    @property
+    def smart_npcs(self):
+        return self.mode in NPC_MODES
 
     @property
     def multiplier(self):
