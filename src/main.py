@@ -17,7 +17,7 @@ BattleGameScreen = GameScreen
 def main():
     # Initialize Raylib window
     window_width, window_height = window_settings.size
-    rl.init_window(window_width, window_height, "Bug Game")
+    rl.init_window(window_width, window_height, "Buggy Game")
     rl.set_target_fps(60)
 
     # Instantiate the stack and seed it with the Title Screen

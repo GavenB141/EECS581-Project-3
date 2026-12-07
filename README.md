@@ -1,34 +1,38 @@
-# EECS581-Project-3
+# EECS581-Project-3: Buggy Game
 
-Bug Game is a desktop game with player and AI swarms. Use WASD or the arrow keys
-to move the selected swarm. Press 1-4 to choose its behavior after it is
-deselected with Tab: idle, chase, hold, or carry food. Your swarms attack
-automatically when enemies get close. Defeat each wave to advance the round;
-the game ends when your swarms lose all their health. Press R after a loss to
-restart.
+Buggy Game is a desktop game with player and AI swarms.
 
-Player hives generate 4 bugs per round number, distributed across bug types;
-each Hive Growth upgrade level adds 2 bugs per round number. Click a player hive
-or move a swarm over it to choose bugs from its stock and create an idle swarm;
-hold a counter button to adjust it faster, or use Max to select all available
-bugs of a type. The hive menu pauses game simulation while it is open. Player
-swarms collect food on contact in any behavior; returning a swarm to a player
-hive deposits unbanked food, while carrying swarms can deliver food directly.
-Collected Food and Stored Food are shown on the game screen and in the hive
-menu. The hive menu provides a shortcut to upgrades and returns to the game
-when closed. The upgrades menu shows the upgrade tree as a web; a child becomes
-available after buying at least one level of its unlocked parent. Damage
-upgrades branch by bug type, with Burn, Freeze, and Poison duration upgrades
-under their corresponding damage upgrades. Hive Growth follows Swarm Speed,
-Biter Damage follows Hive Growth, and Spitter Damage follows Round Recovery.
-Health Regeneration follows Max Health, restores 1 bug per second per level
-during combat, and unlocks Round Recovery. Stored Food funds upgrades. Hives
-can be damaged; their health bars show remaining durability.
-Destroying an enemy hive captures it for the player, awards 25 Collected Food,
-and creates a replacement enemy hive at a separated random location.
+## Controls
 
-The default window is 1200 x 900. The Screen Size option offers five presets
-from 960 x 720 to 1920 x 1440.
+- **WASD** or **Arrow Keys**: Move your selected swarm
+- **E**: Pause the game.
+- **Tab**: Switch control to your next swarm. Hold **Left Shift** to go to the previous swarm instead.
+- **Q**: Split your swarm into smaller swarms based on type. If your swarm only has one type, it splits in half instead.
+- **F**: Swap between formations, which influence your swarm's performance in combat.
+- **Number Keys 1-4**: Change your selected swarm's behavior as indicated on the top-left of the screen. This is the behavior the swarm performs when unselected. It is also the behavior that is passed on to the smaller swarms after you split.
+- **Left-click**: Select a swarm directly by clicking it, or click on a hive you control to open its menu.
+- **T**: Toggle your stats display panel.
+- **R**: Resets the game after a game over.
+
+## Swarm behaviors
+
+- **IDLE**: Holds still until it sees a friendly swarm nearby and moves to join it. This is the default behavior of swarms you create at your hives.
+- **CHASE**: Move towards the nearest enemy swarm to attack.
+- **HOLD**: Remain in place, only moving to attack enemies who come near.
+- **GATHER**: Search the map for food and carry it to the hive.
+
+## Gameplay
+
+Rounds advance when you capture enemy hives. To start, there will be one enemy hive.
+Your hives will generate bugs over time. To use these bugs, you must withdraw them
+from your hive. Food you bring back to your hive can be spent on upgrades. You can
+find upgrades from the pause screen or the hive menu.
+
+Each round, new enemy hives appear which may produce new bug types. Enemy hives
+also produce new bugs continuously. You must figure out how to grow your
+swarms efficiently enough to prevent your hives from being overwhelmed. Consider
+splitting up your swarms to carry out tasks automatically. The game ends when your
+last hive is destroyed.
 
 ## Run the game
 
