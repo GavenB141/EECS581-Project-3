@@ -4,7 +4,7 @@ Description: Components and systems for resolving swarm interactions.
 Author: Anthony Tran, Gaven Behrends, Sakthi 
 Created: 11.10.2026
 Revised: 12.7.2026
-Last update: Bug fix
+Last update: Replace Movement component with computed swarm_speed
 '''
 import math
 from enum import Enum
@@ -15,23 +15,26 @@ import pyray as rl
 from battle import FoodDrop, Health, HiveHealth, Team
 from bug_stats import engagement_range, swarm_speed_multiplier
 from common import Position, Velocity
+from difficulty import difficulty_settings
 from food import Food
 from hive import Hive
 from swarm_renderer import SwarmParticles, swarm_radius
+from upgrade_tree import get_upgrade_tree
 from world import Entity, System, World
 
 IDLE_MERGE_RANGE = 120.0
 HOLD_ATTACK_RANGE = 240.0
 GATHER_RETURN_THRESH = 1
+PLAYER_SPEED = 200
 
 
-class Movement:
-    def __init__(self, speed):
-        self.speed = speed
-
-    def speed_for(self, health):
-        """return movement speed based on the current bug composition"""
-        return self.speed * swarm_speed_multiplier(health.counts) 
+def swarm_speed(team, health):
+    """Movement speed from team, difficulty, upgrades and bug composition"""
+    if team.name == Team.PLAYER:
+        base = PLAYER_SPEED * get_upgrade_tree().swarm_speed_multiplier()
+    else:
+        base = difficulty_settings.enemy_speed
+    return base * swarm_speed_multiplier(health.counts)
 
 
 class SwarmBehaviorType(Enum):
@@ -67,10 +70,10 @@ class SwarmBehaviorSystem(System):
         Swarms with IDLE behavior wait for friendly swarms to approach and join them.
         """
         for (
-            id, position, velocity, movement,
+            id, position, velocity,
             team, behavior, health
         ) in world.query(
-            Entity, Position, Velocity, Movement,
+            Entity, Position, Velocity,
             Team, SwarmBehaviorType, Health
         ):
             if behavior != SwarmBehaviorType.IDLE:
@@ -109,23 +112,28 @@ class SwarmBehaviorSystem(System):
                 # Move closer
                 dx = target.x - position.x
                 dy = target.y - position.y
-                velocity.x = dx * movement.speed_for(health) / target_distance
-                velocity.y = dy * movement.speed_for(health) / target_distance
+                speed = swarm_speed(team, health)
+                velocity.x = dx * speed / target_distance
+                velocity.y = dy * speed / target_distance
 
     def _chase(self, world):
         """
         Swarms with CHASE behavior continually seek out enemies to attack.
         """
-        for (
-            id, position, velocity, movement,
-            team, behavior, health
-        ) in world.query(
-            Entity, Position, Velocity, Movement,
-            Team, SwarmBehaviorType, Health
-        ):
+        swarms = [
+            (id, position, velocity, team, behavior, health)
+            for (id, position, velocity, team, behavior, health)
+            in world.query(Entity, Position, Velocity,
+                           Team, SwarmBehaviorType, Health)
+            if health.bugs > 0
+        ]
+        hives = [
+            (position, team, health) for position, team, health
+            in world.query(Position, Team, HiveHealth)
+            if health.current > 0
+        ]
+        for id, position, velocity, team, behavior, health in swarms:
             if behavior != SwarmBehaviorType.CHASE:
-                continue
-            if health.bugs <= 0:
                 continue
             # Wait by default
             velocity.x = 0
@@ -134,10 +142,8 @@ class SwarmBehaviorSystem(System):
             target = None
             target_distance = math.inf
             target_health = None
-            for other_position, other_team, other_health in world.query(
-                Position, Team, Health
-            ):
-                if other_team.name == team.name or other_health.bugs <= 0:
+            for _, other_position, _, other_team, _, other_health in swarms:
+                if other_team.name == team.name:
                     continue
                 distance = math.hypot(other_position.x - position.x, other_position.y - position.y)
                 if distance < target_distance:
@@ -145,13 +151,8 @@ class SwarmBehaviorSystem(System):
                     target = other_position
                     target_health = other_health
             if target is None:
-                for other_position, other_team, other_health in world.query(
-                    Position, Team, HiveHealth
-                ):
-                    if (
-                        other_team.name == team.name
-                        or other_health.current <= 0
-                    ):
+                for other_position, other_team, other_health in hives:
+                    if other_team.name == team.name:
                         continue
                     distance = math.hypot(
                         other_position.x - position.x,
@@ -171,7 +172,7 @@ class SwarmBehaviorSystem(System):
             dx = target.x - position.x
             dy = target.y - position.y
             if target_distance > 1e-6:
-                step = max(0.0, min(movement.speed_for(health) , target_distance - stop_distance))
+                step = max(0.0, min(swarm_speed(team, health), target_distance - stop_distance))
                 velocity.x = dx * step / target_distance
                 velocity.y = dy * step / target_distance
 
@@ -179,8 +180,8 @@ class SwarmBehaviorSystem(System):
         """
         Swarms with HOLD behavior remain still and attack enemies within a radius
         """
-        for (e, position, velocity, movement, behavior, team, health) in world.query(
-            Entity, Position, Velocity, Movement, SwarmBehaviorType, Team, Health
+        for (e, position, velocity, behavior, team, health) in world.query(
+            Entity, Position, Velocity, SwarmBehaviorType, Team, Health
         ):
             if behavior != SwarmBehaviorType.HOLD:
                 world.remove(e, HoldPoint)
@@ -230,7 +231,7 @@ class SwarmBehaviorSystem(System):
             # Set velocity to chase
             dx = target.x - position.x
             dy = target.y - position.y
-            step = max(0.0, min(movement.speed_for(health) , target_distance - stop_distance))
+            step = max(0.0, min(swarm_speed(team, health), target_distance - stop_distance))
             velocity.x = dx * step / target_distance
             velocity.y = dy * step / target_distance
 
@@ -245,9 +246,9 @@ class SwarmBehaviorSystem(System):
             Team.AI: []
         }
         for (
-            id, position, velocity, movement, behavior, health, team
+            id, position, velocity, behavior, health, team
         ) in world.query(
-            Entity, Position, Velocity, Movement, SwarmBehaviorType, Health, Team
+            Entity, Position, Velocity, SwarmBehaviorType, Health, Team
         ):
             if behavior != SwarmBehaviorType.GATHER:
                 continue
@@ -280,15 +281,16 @@ class SwarmBehaviorSystem(System):
                 continue
             dx = target.x - position.x
             dy = target.y - position.y
-            velocity.x = dx * movement.speed_for(health) / target_dist
-            velocity.y = dy * movement.speed_for(health) / target_dist
+            speed = swarm_speed(team, health)
+            velocity.x = dx * speed / target_dist
+            velocity.y = dy * speed / target_dist
 
     def _keyboard(self, world):
         """
         Swarms with KEYBOARD_CONTROL behavior respond to keys
         """
-        for (velocity, movement, behavior, health) in world.query(
-            Velocity, Movement, SwarmBehaviorType, Health
+        for (velocity, team, behavior, health) in world.query(
+            Velocity, Team, SwarmBehaviorType, Health
         ):
             if behavior != SwarmBehaviorType.KEYBOARD_CONTROL:
                 continue
@@ -304,8 +306,9 @@ class SwarmBehaviorSystem(System):
                 dy += 1
             magnitude = math.hypot(dx, dy)
             if magnitude != 0:
-                dx = (dx / magnitude) * movement.speed_for(health)
-                dy = (dy / magnitude) * movement.speed_for(health)
+                speed = swarm_speed(team, health)
+                dx = (dx / magnitude) * speed
+                dy = (dy / magnitude) * speed
             velocity.x = dx
             velocity.y = dy
 

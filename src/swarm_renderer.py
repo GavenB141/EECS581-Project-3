@@ -3,8 +3,8 @@ Name: swarm_renderer.py
 Description: Module for drawing large swarms of bugs.
 Author: Gaven Behrends, Cooper Fish
 Created: 11.22.2026
-Revised: 12.3.2026
-Last update: Adapt to camera system
+Revised: 12.7.2026
+Last update: Batch particle drawing more efficiently
 '''
 
 import numpy as np
@@ -16,6 +16,7 @@ from common import CameraFollow, Position, view_rect
 from world import Entity, System, World
 
 TYPE_INDEX = {name: i for i, name in enumerate(BUG_COLORS)}
+PALETTE = np.array([BUG_COLORS[n] for n in TYPE_INDEX], dtype=np.uint8)
 TEAM_COLORS = {
     Team.PLAYER: (60, 120, 255),
     Team.AI: (230, 50, 50)
@@ -44,6 +45,12 @@ class SwarmRenderSystem(System):
 
     def run(self, world: World, dt: float):
         """System.run implementation"""
+
+        view = view_rect(world)
+        MARGIN = 150
+        left, top = view.x - MARGIN, view.y - MARGIN
+        right, bottom = view.x + view.width + MARGIN, view.y + view.height + MARGIN
+        
         for entity, position, health in world.query(Entity, Position, Health):
             particles = world.get(entity, SwarmParticles)
             center = np.array([position.x, position.y], dtype=float)
@@ -54,9 +61,16 @@ class SwarmRenderSystem(System):
             elif sum(counts.values()) != len(particles.home):
                 particles.rebuild(counts, center, self.rng)
 
-            from swarm_behavior import Movement  # local import
-            movement = world.get(entity, Movement)
-            speed = movement.speed if isinstance(movement, Movement) else 200.0
+            # Offscreen: Move the bugs, skip the rest of animation
+            if not (left < position.x < right and top < position.y < bottom):
+                if particles.last_center is not None:
+                    particles.pos += center - particles.last_center
+                particles.last_center = center
+                continue
+
+            from swarm_behavior import PLAYER_SPEED, swarm_speed  # local import
+            team = world.get(entity, Team)
+            speed = swarm_speed(team, health) if isinstance(team, Team) else PLAYER_SPEED
             self._step(particles, center, speed, dt, health.formation)
 
     def draw(self, world: World):
@@ -64,10 +78,11 @@ class SwarmRenderSystem(System):
         view = view_rect(world)
         origin = np.floor([view.x, view.y])
         self.canvas[...] = 0
-        for (particles,) in world.query(SwarmParticles):
-            for name, color in BUG_COLORS.items():
-                mask = particles.kind == TYPE_INDEX[name]
-                self._paint(particles.pos[mask] - origin, color)
+        particles = [p for (p,) in world.query(SwarmParticles) if len(p.pos)]
+        if particles:
+            pos = np.concatenate([p.pos for p in particles]) - origin
+            colors = PALETTE[np.concatenate([p.kind for p in particles])]
+            self._paint(pos, colors)
         # Lazily load particle buffer to GPU
         if self.texture is None:
             image = rl.Image(
@@ -89,7 +104,7 @@ class SwarmRenderSystem(System):
                 x = xi + dx
                 y = yi + dy
                 ok = (x >= 0) & (x < self.width) & (y >= 0) & (y < self.height)
-                self.canvas[y[ok], x[ok]] = color
+                self.canvas[y[ok], x[ok]] = color[ok]
 
     def _step(self, state: "SwarmParticles",
               center: np.ndarray, speed, dt: float,
@@ -100,8 +115,6 @@ class SwarmRenderSystem(System):
         if state.last_center is not None:
             state.pos += (center - state.last_center) * FOLLOW
         state.last_center = center.copy()
-        state.phase += state.wobble_speed * dt
-            
         state.phase += state.wobble_speed * dt
         wobble = np.stack([np.sin(state.phase), np.cos(state.phase * 1.3)], axis=1) * 3.0
         # adjust particle positions based on swarm formation.
@@ -128,7 +141,7 @@ class SwarmRenderSystem(System):
 
         target = center + home + wobble
         step = (target - state.pos) * min(1.0, 6.0 * dt)
-        dist = np.linalg.norm(step, axis=1)
+        dist = np.hypot(step[:, 0], step[:, 1])
         limit = speed * dt
         scale = np.minimum(1.0, limit / np.maximum(dist, 1e-9))
         state.pos += step * scale[:, None]

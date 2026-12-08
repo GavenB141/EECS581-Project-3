@@ -21,7 +21,6 @@ SPAWN_AT = 15  # Stock needed before a swarm leaves the hive
 THINK_TIME = 2.0
 ATTACK_RATIO = 1.3  # Ratio to outnumber by before aggression
 RETREAT_RATIO = 0.8  # Enemies run away below this ratio
-ENEMY_SPEED = 100
 
 
 def spawn_threshold(hive: Hive):
@@ -76,7 +75,7 @@ class ColonySystem(System):
         mix = {k: n for k, n, in hive.bug_stock.items() if n > 0}
         for k in mix:
             hive.bug_stock[k] = 0
-        e = spawn_swarm(world, hive_pos.x, hive_pos.y, Team.AI, ENEMY_SPEED,
+        e = spawn_swarm(world, hive_pos.x, hive_pos.y, Team.AI,
                         SwarmBehaviorType.HOLD, mix=mix, bugs=total)
         world.add(e, Home(hive))
         world.add(e, HoldPoint(*_patrol_point(hive_pos)))

@@ -3,12 +3,12 @@ Name: world.py
 Description: Implementation of the Entity-Component-System (ECS) pattern.
 Author: Gaven Behrends
 Created: 10.27.2026
-Revised: 11.22.2026 - Add component removal and draw schedule
+Revised: 12.7.2026 - Store unused entity IDs in a set instead of list
 '''
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
+from abc import ABC
 
 
 class Entity(int):
@@ -18,7 +18,6 @@ class Entity(int):
     that entities may be deleted and have their ID reused by a new one.
     If this becomes a problem a generation field may be added.
     """
-    pass
 
 class System(ABC):
     """
@@ -41,7 +40,7 @@ class World:
     def __init__(self):
         self._component_table: dict[type, list[object | None]] = {}
         self._table_width: int = 0
-        self._unused_entities: list[Entity] = []
+        self._unused_entities: set[Entity] = set()
         self._systems: list[System] = []
 
     def register_system(self, system: System):
@@ -73,7 +72,7 @@ class World:
             Entity: The integer ID representing the new entity.
         """
         if len(self._unused_entities) > 0:
-            return self._unused_entities.pop()
+            return Entity(self._unused_entities.pop())
         else:
             id = self._table_width
             self._table_width += 1
@@ -92,7 +91,7 @@ class World:
         for _, row in self._component_table.items():
             if entity < len(row):
                 row[entity] = None
-        self._unused_entities.append(entity)
+        self._unused_entities.add(entity)
 
     def add(self, entity: Entity, component: object):
         """Add a component to an entity.

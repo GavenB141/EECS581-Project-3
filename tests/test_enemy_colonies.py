@@ -40,7 +40,7 @@ class ColonyTest(unittest.TestCase):
         self.colony = ColonySystem()
 
     def _enemy(self, x, y, bugs=20):
-        e = spawn_swarm(self.world, x, y, Team.AI, 100,
+        e = spawn_swarm(self.world, x, y, Team.AI,
                         SwarmBehaviorType.HOLD, mix={"biter": 1}, bugs=bugs)
         self.world.add(e, Home(self.hive))
         health = self.world.get(e, Health)

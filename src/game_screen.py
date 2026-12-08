@@ -229,7 +229,6 @@ class GameScreen(Screen):
             ARENA.x + ARENA.width / 4,
             ARENA.y + 10,
             Team.PLAYER,
-            200,
             behavior = SwarmBehaviorType.KEYBOARD_CONTROL,
             mix={"biter": 15},
             bugs=15

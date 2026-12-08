@@ -7,12 +7,18 @@ from battle import (
     BattleSystem, FREEZING, Health, HiveHealth, ON_FIRE, POISONED, Team,
     hive_max_hp,
 )
-from bug_stats import BUG_STATS, FIRE, ICE, POISON
+from bug_stats import BUG_STATS, FIRE, ICE, POISON, swarm_speed_multiplier
 from common import Position
+from difficulty import ENEMY_SPEEDS, difficulty_settings
 from food import Wallet, wallet
 from hive import Hive, HiveSystem
 from stack_screen import Button, Stack, UpgradeScreen
-from upgrade_tree import HEALTH_REGENERATION_PER_LEVEL, get_upgrade_tree
+from swarm_behavior import swarm_speed
+from upgrade_tree import (
+    HEALTH_REGENERATION_PER_LEVEL,
+    SWARM_SPEED_INCREASE_PER_LEVEL,
+    get_upgrade_tree,
+)
 from world import Entity, World
 
 
@@ -367,3 +373,37 @@ class UpgradeTreeTest(unittest.TestCase):
         finally:
             root.level = previous_root_level
             wallet.stored_food = previous_food
+
+
+class SwarmSpeedTest(unittest.TestCase):
+    def setUp(self):
+        self.tree = get_upgrade_tree()
+        self.previous_level = self.tree.swarm_speed.level
+        self.previous_mode = difficulty_settings.mode
+        self.health = Health(bugs=10, mix={"biter": 1})
+        self.mix_multiplier = swarm_speed_multiplier(self.health.counts)
+
+    def tearDown(self):
+        self.tree.swarm_speed.level = self.previous_level
+        difficulty_settings.set_mode(self.previous_mode)
+
+    def test_speed_upgrade_applies_to_player_only(self):
+        difficulty_settings.set_mode("Normal")
+        self.tree.swarm_speed.level = 0
+        player = swarm_speed(Team(Team.PLAYER), self.health)
+        enemy = swarm_speed(Team(Team.AI), self.health)
+
+        self.tree.swarm_speed.level = 1
+        self.assertAlmostEqual(
+            swarm_speed(Team(Team.PLAYER), self.health),
+            player * (1 + SWARM_SPEED_INCREASE_PER_LEVEL),
+        )
+        self.assertEqual(swarm_speed(Team(Team.AI), self.health), enemy)
+
+    def test_enemy_speed_follows_difficulty(self):
+        for mode, base in ENEMY_SPEEDS.items():
+            difficulty_settings.set_mode(mode)
+            self.assertAlmostEqual(
+                swarm_speed(Team(Team.AI), self.health),
+                base * self.mix_multiplier,
+            )

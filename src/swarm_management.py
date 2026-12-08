@@ -3,17 +3,18 @@ Name: swarm_management.py
 Description: System for managing multiple player swarms
 Author: Gaven Behrends
 Created: 12.3.2026
-Revised: 12.6.2026
-Last update: Acknowledge hive-based progression
+Revised: 12.7.2026
+Last update: Move behavior tabs
 '''
 import math
 
 import numpy as np
 import pyray as rl
-from battle import AttackTimers, FoodDrop, Health, HiveHealth, Team, FORMATIONS
+
+from battle import FORMATIONS, AttackTimers, FoodDrop, Health, HiveHealth, Team
 from common import TRAVERSABLE, Camera, CameraFollow, Position, Velocity
 from hive import Hive
-from swarm_behavior import HoldPoint, Movement, PostHoldBehavior, SwarmBehaviorType
+from swarm_behavior import HoldPoint, PostHoldBehavior, SwarmBehaviorType
 from swarm_renderer import TYPE_INDEX, SwarmParticles, swarm_radius
 from world import Entity, System, World
 
@@ -148,11 +149,9 @@ class SwarmManagementSystem(System):
         # Get components
         pos = world.get(swarm, Position)
         team = world.get(swarm, Team)
-        movement = world.get(swarm, Movement)
         parts = world.get(swarm, SwarmParticles)
         drop = world.get(swarm, FoodDrop)
         assert isinstance(pos, Position) and isinstance(team, Team)
-        assert isinstance(movement, Movement)
 
         held_food = 0
         if isinstance(drop, FoodDrop):
@@ -181,7 +180,6 @@ class SwarmManagementSystem(System):
             world.add(sub_swarm, Position(pos.x, pos.y))
             world.add(sub_swarm, Velocity())
             world.add(sub_swarm, Team(team.name))
-            world.add(sub_swarm, Movement(movement.speed))
             food_share = held_food // len(groups)
             if i == 0:
                 food_share += held_food % len(groups)
@@ -220,13 +218,26 @@ class SwarmManagementSystem(System):
     def draw(self, world: World):
         """Draw HUD with player swarm info"""
         rl.draw_rectangle(0, 0, rl.get_screen_width(), 40, rl.BLACK)
-        draw_x = 5
-        # Draw behavior tabs
+        
+        # Measure behavior tabs
+        total_width = 0
+        widths = []
+        text = []
         for behavior in SwarmBehaviorType:
             if behavior == SwarmBehaviorType.KEYBOARD_CONTROL:
                 continue
-            text = "[" + str(behavior.value) + "] " + behavior.name
-            width = rl.measure_text(text, 20) + 20
+            text.append("[" + str(behavior.value) + "] " + behavior.name)
+            widths.append(rl.measure_text(text[-1], 20) + 20)
+            total_width += widths[-1]
+
+        # Draw behavior tabs
+        draw_x = rl.get_screen_width() // 2 - total_width // 2
+        draw_y = rl.get_screen_height() - 40
+        rl.draw_rectangle(draw_x, draw_y, total_width, 40, rl.BLACK)
+        i = 0
+        for behavior in SwarmBehaviorType:
+            if behavior == SwarmBehaviorType.KEYBOARD_CONTROL:
+                continue
             if behavior == self.ordered_behavior:
                 text_color = rl.BLACK
                 BEHAVIOR_COLORS = {
@@ -235,11 +246,12 @@ class SwarmManagementSystem(System):
                     SwarmBehaviorType.HOLD: rl.YELLOW,
                     SwarmBehaviorType.GATHER: rl.GREEN
                 }
-                rl.draw_rectangle(draw_x, 0, width, 40, BEHAVIOR_COLORS[behavior])
+                rl.draw_rectangle(draw_x, draw_y, widths[i], 40, BEHAVIOR_COLORS[behavior])
             else:
                 text_color = rl.WHITE
-            rl.draw_text(text, draw_x + 10, 10, 20, text_color)
-            draw_x += width
+            rl.draw_text(text[i], draw_x + 10, draw_y + 10, 20, text_color)
+            draw_x += widths[i]
+            i += 1
 
         # Control indicators
         CONTROLS = [
@@ -254,35 +266,26 @@ class SwarmManagementSystem(System):
                                               control, 17, 1).x
             rl.draw_text_ex(rl.get_font_default(), control,
                             rl.Vector2(draw_x + 5, 10), 17, 1, rl.WHITE)
-        health = world.get(self.selected_swarm, Health)
 
+        health = world.get(self.selected_swarm, Health)
         if isinstance(health, Health):
             text = f"[F] Formation: {health.formation}"
 
-            rl.draw_rectangle(
-                8,
-                rl.get_screen_height() - 38,
-                rl.measure_text(text, 18) + 20,
-                30,
-                rl.BLACK
-            )
-
             rl.draw_text(
                 text,
-                18,
-                rl.get_screen_height() - 32,
-                18,
+                15,
+                10,
+                20,
                 rl.WHITE
             )
         
 
-def spawn_swarm(world: World, x, y, team, speed=200,
+def spawn_swarm(world: World, x, y, team,
                 behavior=SwarmBehaviorType.IDLE, mix=None, bugs=100):
     entity = world.create_entity()
     world.add(entity, Position(x, y))
     world.add(entity, Velocity())
     world.add(entity, Team(team))
-    world.add(entity, Movement(speed))
     world.add(entity, Health(bugs=bugs, mix=mix))
     world.add(entity, AttackTimers())
     world.add(entity, behavior)

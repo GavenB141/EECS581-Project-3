@@ -4,7 +4,7 @@ Description: Battle system
 Author: Cooper Fish, Gaven Behrends
 Created: 11.10.2026
 Updated: 12.7.2026
-latest update: Remove max health
+latest update: Improve _find_target performance
 '''
 
 import math
@@ -17,7 +17,6 @@ from bug_stats import (
     ICE,
     NORMAL,
     POISON,
-    attack_reach,
     kind_range,
     swarm_radius,
 )
@@ -175,6 +174,17 @@ class BattleSystem(System):
                 self._hit(s.target, s.damage, s.effect, s.is_enemy)
 
         # Fire shots
+        from hive import Hive
+        self._swarm_targets = [
+            (o_pos, o_team.name, o_hp, o_hp.bugs)
+            for o_pos, o_team, o_hp in world.query(Position, Team, Health)
+        ]
+        self._hive_targets = [
+            (o_pos, o_team.name, hive.radius, o_hp)
+            for o_pos, o_team, hive, o_hp
+            in world.query(Position, Team, Hive, HiveHealth)
+            if o_hp.current > 0
+        ]
         for pos, team, hp, timers in world.query(
             Position, Team, Health, AttackTimers
         ):
@@ -225,23 +235,24 @@ class BattleSystem(System):
         nearest = None
         nearest_dist = math.inf
         smart = team.name == Team.AI and difficulty_settings.smart_npcs
-        for o_pos, o_team, o_hp in world.query(Position, Team, Health):
-            if o_team.name == team.name or o_hp.bugs <= 0:
+        radius = swarm_radius(hp.bugs)
+        range = kind_range(kind, bonus)
+        for o_pos, o_team, o_hp, o_bugs in self._swarm_targets:
+            if o_team == team.name or o_bugs <= 0:
                 continue
             if smart and BUG_STATS[kind].effect not in SAFE_AGAINST[o_hp.state]:
                 continue
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
-            if (dist <= attack_reach(kind, hp.bugs, o_hp.bugs, bonus) and dist < nearest_dist):
+            if (dist <= radius + range + swarm_radius(o_bugs) and dist < nearest_dist):
                 nearest = (o_pos, o_hp, False)
                 nearest_dist = dist
-        from hive import Hive  # local import
-        for o_pos, o_team, hive, o_hp in world.query(Position, Team, Hive, HiveHealth):
-            if o_team.name == team.name or o_hp.current <= 0:
+        for o_pos, o_team, hive, o_hp in self._hive_targets:
+            if o_team == team.name or o_hp.current <= 0:
                 continue
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
             # attack_reach assumes two swarms for computing radii.
             # compute using the hive radius directly instead
-            hive_reach = (swarm_radius(hp.bugs) + hive.radius + kind_range(kind, bonus))
+            hive_reach = (radius + hive + range)
             if dist <= hive_reach and dist < nearest_dist:
                 nearest = (o_pos, o_hp, True)
                 nearest_dist = dist

@@ -12,7 +12,7 @@ from food import wallet as game_wallet
 from game_screen import GameScreen
 from hive import Hive, HiveManagementSystem, HiveRenderSystem, hive_gen_rate
 from stack_screen import PauseScreen, Screen, Stack, UpgradeScreen
-from swarm_behavior import Movement, SwarmBehaviorSystem, SwarmBehaviorType
+from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem
 from upgrade_tree import get_upgrade_tree
 from world import Entity, World
@@ -161,7 +161,6 @@ class HiveTest(unittest.TestCase):
         self.world.add(swarm, Position(0, 0))
         self.world.add(swarm, Velocity())
         self.world.add(swarm, Team(Team.PLAYER))
-        self.world.add(swarm, Movement(80))
         self.world.add(swarm, Health(bugs=10))
         self.world.add(swarm, SwarmBehaviorType.GATHER)
         food_entity = spawn_food(self.world, 25, 0)

@@ -136,15 +136,18 @@ class FoodSystem(System):
                 world.delete_entity(carrying.food_entity)
                 world.remove(entity, CarryingFood)
 
+        swarms = [
+            (e, pos, team, hp) for e, pos, team, hp
+            in world.query(Entity, Position, Team, Health)
+            if hp.bugs > 0
+        ]
         for food_entity, food_position, food in list(
             world.query(Entity, Position, Food)
         ):
             if food_entity in attached_food:
                 continue
             touching = None
-            for swarm_entity, position, team, health in world.query(
-                Entity, Position, Team, Health
-            ):
+            for swarm_entity, position, team, health in swarms:
                 if (
                     health.bugs > 0
                     and math.hypot(
