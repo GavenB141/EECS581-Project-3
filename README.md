@@ -20,6 +20,7 @@ Buggy Game is a desktop game with player and AI swarms.
 - **CHASE**: Move towards the nearest enemy swarm to attack.
 - **HOLD**: Remain in place, only moving to attack enemies who come near.
 - **GATHER**: Search the map for food and carry it to the hive.
+- **GROW**: Travel to recruit bugs from friendly hives.
 
 ## Gameplay
 

@@ -4,7 +4,7 @@ Description: Components and systems for resolving swarm interactions.
 Author: Anthony Tran, Gaven Behrends, Sakthi 
 Created: 11.10.2026
 Revised: 12.7.2026
-Last update: Replace Movement component with computed swarm_speed
+Last update: GROW behavior
 '''
 import math
 from enum import Enum
@@ -16,7 +16,7 @@ from battle import FoodDrop, Health, HiveHealth, Team
 from bug_stats import engagement_range, swarm_speed_multiplier
 from common import Position, Velocity
 from difficulty import difficulty_settings
-from food import Food, CarryingFood
+from food import CarryingFood, Food
 from hive import Hive
 from swarm_renderer import SwarmParticles, swarm_radius
 from upgrade_tree import get_upgrade_tree
@@ -25,6 +25,7 @@ from world import Entity, System, World
 IDLE_MERGE_RANGE = 120.0
 HOLD_ATTACK_RANGE = 240.0
 GATHER_RETURN_THRESH = 1
+GROW_MIN_RATIO = 0.01
 PLAYER_SPEED = 200
 
 
@@ -43,6 +44,7 @@ class SwarmBehaviorType(Enum):
     CHASE = 2
     HOLD = 3
     GATHER = 4
+    GROW = 5
 
 
 class HoldPoint:
@@ -63,6 +65,7 @@ class SwarmBehaviorSystem(System):
         self._chase(world, dt)
         self._hold(world, dt)
         self._gather(world)
+        self._grow(world)
         self._keyboard(world)
 
     def _idle(self, world):
@@ -243,9 +246,9 @@ class SwarmBehaviorSystem(System):
         and, if player-aligned, return them to the hive.
         """
         # Food already targeted this frame by team name
-        targeted_food: dict[str, list[Position]] = {
-            Team.PLAYER: [],
-            Team.AI: []
+        targeted_food: dict[str, set[Position]] = {
+            Team.PLAYER: set(),
+            Team.AI: set()
         }
         for (
             id, position, velocity, behavior, health, team
@@ -275,7 +278,7 @@ class SwarmBehaviorSystem(System):
                     target_dist = dist
                     target = pos
             if search_for == Food and isinstance(target, Position):
-                targeted_food[team.name].append(target)
+                targeted_food[team.name].add(target)
             # Set velocity
             if target is None or target_dist < 1e-6:
                 velocity.x = 0
@@ -286,6 +289,54 @@ class SwarmBehaviorSystem(System):
             speed = swarm_speed(team, health)
             velocity.x = dx * speed / target_dist
             velocity.y = dy * speed / target_dist
+
+    def _grow(self, world):
+        """
+        Swarms with GROW behavior visit friendly hives
+        and recruit their entire stock
+        """
+        hives = [
+            (e, pos, team.name, hive) for e, pos, team, hive, hp
+            in world.query(Entity, Position, Team, Hive, HiveHealth)
+            if hp.current > 0
+        ]
+        # Hives already targeted this frame
+        claimed: set[Entity] = set()
+        for (id, position, velocity, behavior, health, team) in world.query(
+            Entity, Position, Velocity, Team, Hive, HiveHealth
+        ):
+            if behavior != SwarmBehaviorType.GROW:
+                continue
+            velocity.x = 0
+            velocity.y = 0
+            # Choose a hive with a good stock/distance ratio
+            best = None
+            best_ratio = GROW_MIN_RATIO
+            best_dist = math.inf
+            for h_id, h_pos, h_team, hive in hives:
+                stock = sum(hive.bug_stock.values())
+                dist = math.hypot(h_pos.x - position.x, h_pos.y - position.y)
+                ratio = stock / (dist + 200)
+                if h_team != team.name or h_id in claimed or ratio < best_ratio:
+                    continue
+                best = (h_id, h_pos, hive)
+                best_ratio = ratio
+                best_dist = dist
+            if best is None:
+                continue
+            h_id, h_pos, hive = best
+            claimed.add(h_id)
+            # If touching the hive, recruit its bugs
+            if best_dist <= hive.radius + swarm_radius(health.bugs):
+                for kind, n in hive.bug_stock.items():
+                    if n > 0:
+                        health.counts[kind] - health.counts.get(kind, 0) + n
+                        hive.bug_stock[kind] = 0
+                continue
+            # Otherwise set velocity towards it
+            speed = swarm_speed(team, health)
+            velocity.x = (h_pos.x - position.x) * speed / dist
+            velocity.y = (h_pos.y - position.y) * speed / dist
 
     def _keyboard(self, world):
         """

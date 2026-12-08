@@ -4,7 +4,7 @@ Description: System for managing multiple player swarms
 Author: Gaven Behrends
 Created: 12.3.2026
 Revised: 12.7.2026
-Last update: Move behavior tabs
+Last update: Add GROW tab
 '''
 import math
 
@@ -80,6 +80,8 @@ class SwarmManagementSystem(System):
             self.ordered_behavior = SwarmBehaviorType.HOLD
         elif rl.is_key_pressed(rl.KeyboardKey.KEY_FOUR):
             self.ordered_behavior = SwarmBehaviorType.GATHER
+        elif rl.is_key_pressed(rl.KeyboardKey.KEY_FIVE):
+            self.ordered_behavior = SwarmBehaviorType.GROW
 
     def _click_select_swarm(self, world: World):
         if not rl.is_mouse_button_pressed(rl.MouseButton.MOUSE_BUTTON_LEFT):
@@ -249,7 +251,8 @@ class SwarmManagementSystem(System):
                     SwarmBehaviorType.IDLE: rl.LIGHTGRAY,
                     SwarmBehaviorType.CHASE: rl.ORANGE,
                     SwarmBehaviorType.HOLD: rl.YELLOW,
-                    SwarmBehaviorType.GATHER: rl.GREEN
+                    SwarmBehaviorType.GATHER: rl.GREEN,
+                    SwarmBehaviorType.GROW: rl.PURPLE
                 }
                 rl.draw_rectangle(draw_x, draw_y, widths[i], 40, BEHAVIOR_COLORS[behavior])
             else:
