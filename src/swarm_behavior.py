@@ -249,6 +249,13 @@ class SwarmBehaviorSystem(System):
             Team.PLAYER: set(),
             Team.AI: set()
         }
+
+        # Mark already carried food
+        for carry, in world.query(CarryingFood):
+            p = world.get(carry.food_entity, Position)
+            targeted_food[Team.PLAYER].add(p)
+            targeted_food[Team.AI].add(p)
+        
         for (
             id, position, velocity, behavior, health, team
         ) in world.query(
