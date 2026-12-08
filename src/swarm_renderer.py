@@ -3,24 +3,36 @@ Name: swarm_renderer.py
 Description: Module for drawing large swarms of bugs.
 Author: Gaven Behrends, Cooper Fish
 Created: 11.22.2026
-Revised: 12.7.2026
-Last update: Batch particle drawing more efficiently
+Revised: 12.8.2026
+Last update: Include projectiles for efficiency
 '''
+import math
 
 import numpy as np
 import pyray as rl
 
-from battle import NORMAL, Health, Team
+from battle import NORMAL, Health, Team, split_bugs
 from bug_stats import BUG_COLORS, swarm_radius
 from common import CameraFollow, Position, view_rect
 from world import Entity, System, World
 
 TYPE_INDEX = {name: i for i, name in enumerate(BUG_COLORS)}
 PALETTE = np.array([BUG_COLORS[n] for n in TYPE_INDEX], dtype=np.uint8)
+PROJECTILE_PALETTE = PALETTE.copy()
+PROJECTILE_PALETTE[:, 3] = 178
 TEAM_COLORS = {
     Team.PLAYER: (60, 120, 255),
     Team.AI: (230, 50, 50)
 }
+
+def particle_counts(counts):
+    """Scale particles slower past a certain count"""
+    SOFT_CAP = 800
+    total = sum(counts.values())
+    if total <= SOFT_CAP:
+        return counts
+    particles = round(SOFT_CAP * (1 + math.log(total / SOFT_CAP)))
+    return split_bugs(particles, {k: n for k, n in counts.items() if n > 0})
 
 def draw_auras(world):
     for e, pos, team, health in world.query(Entity, Position, Team, Health):
@@ -34,7 +46,7 @@ def draw_auras(world):
 
 class SwarmRenderSystem(System):
     """Draws a particle layer for representing bugs."""
-    def __init__(self, width: int, height: int):
+    def __init__(self, width: int, height: int, projectiles=None):
         self.width: int = width
         self.height: int = height
         # Pixel buffer; indexed (y, x, color channel)
@@ -42,6 +54,7 @@ class SwarmRenderSystem(System):
         self._pixels = rl.ffi.cast("void *", self.canvas.ctypes.data)
         self.rng = np.random.default_rng()
         self.texture = None
+        self.projectiles = projectiles
 
     def run(self, world: World, dt: float):
         """System.run implementation"""
@@ -54,11 +67,13 @@ class SwarmRenderSystem(System):
         for entity, position, health in world.query(Entity, Position, Health):
             particles = world.get(entity, SwarmParticles)
             center = np.array([position.x, position.y], dtype=float)
-            counts = health.counts
+            counts = particle_counts(health.counts)
+
+            target = sum(counts.values())
             if not isinstance(particles, SwarmParticles):
                 particles = SwarmParticles(counts, center, self.rng)
                 world.add(entity, particles)
-            elif sum(counts.values()) != len(particles.home):
+            elif target != len(particles.home) or len(particles.pos) != len(particles.home):
                 particles.rebuild(counts, center, self.rng)
 
             # Offscreen: Move the bugs, skip the rest of animation
@@ -71,7 +86,7 @@ class SwarmRenderSystem(System):
             from swarm_behavior import PLAYER_SPEED, swarm_speed  # local import
             team = world.get(entity, Team)
             speed = swarm_speed(team, health) if isinstance(team, Team) else PLAYER_SPEED
-            self._step(particles, center, speed, dt, health.formation)
+            self._step(particles, center, speed, dt, health.bugs, health.formation)
 
     def draw(self, world: World):
         """System.draw implementation"""
@@ -79,10 +94,16 @@ class SwarmRenderSystem(System):
         origin = np.floor([view.x, view.y])
         self.canvas[...] = 0
         particles = [p for (p,) in world.query(SwarmParticles) if len(p.pos)]
+
+        if self.projectiles is not None:
+            p_pos, p_kind = self.projectiles.dots()
+            if len(p_pos):
+                self._paint(p_pos - origin, PROJECTILE_PALETTE[p_kind], size=2)
         if particles:
             pos = np.concatenate([p.pos for p in particles]) - origin
             colors = PALETTE[np.concatenate([p.kind for p in particles])]
             self._paint(pos, colors)
+        
         # Lazily load particle buffer to GPU
         if self.texture is None:
             image = rl.Image(
@@ -106,9 +127,8 @@ class SwarmRenderSystem(System):
                 ok = (x >= 0) & (x < self.width) & (y >= 0) & (y < self.height)
                 self.canvas[y[ok], x[ok]] = color[ok]
 
-    def _step(self, state: "SwarmParticles",
-              center: np.ndarray, speed, dt: float,
-              formation="Standard"):
+    def _step(self, state: "SwarmParticles", center: np.ndarray, speed,
+              dt: float, bugs: int, formation="Standard"):
         
         # Helps bugs keep up more visually while keeping a bit of movement lag
         FOLLOW = 0.5
@@ -118,8 +138,8 @@ class SwarmRenderSystem(System):
         state.phase += state.wobble_speed * dt
         wobble = np.stack([np.sin(state.phase), np.cos(state.phase * 1.3)], axis=1) * 3.0
         # adjust particle positions based on swarm formation.
-        home = state.home.copy()
-        radius = swarm_radius(len(home))
+        radius = swarm_radius(bugs)
+        home = state.home * radius
 
         if formation == "Offensive":
             # Create a wedge-shaped offensive formation.
@@ -172,7 +192,7 @@ class SwarmParticles:
         ])
         n = len(self.kind)
         # Base offsets of each bug from center
-        self.home = make_homes(n, swarm_radius(n), rng)
+        self.home = make_homes(n, 1.0, rng)
         # Point of each bug in wobble cycle
         self.phase = rng.uniform(0, 2 * np.pi, n)
         # How fast each bug wobbles

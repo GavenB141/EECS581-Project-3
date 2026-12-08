@@ -203,7 +203,8 @@ class GameScreen(Screen):
         self.world.register_system(self.hive_system)
         # Finally draw the swarms
         self.world.register_system(SwarmRenderSystem(rl.get_screen_width(),
-                                                     rl.get_screen_height()))
+                                                     rl.get_screen_height(),
+                                                     projectiles))
         self.world.register_system(projectiles)
         self.world.register_system(CameraFinishSystem())
         self.hive_management = HiveManagementSystem(wallet, self.screen_stack)

@@ -6,8 +6,6 @@ Created: 11.10.2026
 Updated: 12.8.2026
 latest update: Improve _find_target performance
 '''
-from spatial_grid import swarm_grids, hive_grids
-
 import math
 import random
 from dataclasses import dataclass
@@ -23,7 +21,7 @@ from bug_stats import (
 )
 from common import Position
 from difficulty import difficulty_settings
-from projectile_renderer import ProjectileRenderSystem
+from spatial_grid import hive_grids, swarm_grids
 from upgrade_tree import (
     DAMAGE_INCREASE_PER_LEVEL,
     STATUS_DURATION_INCREASE_PER_LEVEL,
@@ -141,7 +139,7 @@ class FoodDrop:
         self.amount = amount
 
 class BattleSystem(System):
-    def __init__(self, projectiles: ProjectileRenderSystem | None = None):
+    def __init__(self, projectiles=None):
         # Hold a reference to the projectile system
         self.projectiles = projectiles
         self.shots: list[Shot] = []
