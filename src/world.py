@@ -76,7 +76,7 @@ class World:
         else:
             id = self._table_width
             self._table_width += 1
-            for _, row in self._component_table.items():
+            for row in self._component_table.values():
                 row.append(None)
             return Entity(id)
 
@@ -88,7 +88,7 @@ class World:
         """
         if entity > self._table_width or entity in self._unused_entities:
             return
-        for _, row in self._component_table.items():
+        for row in self._component_table.values():
             if entity < len(row):
                 row[entity] = None
         self._unused_entities.add(entity)
@@ -159,23 +159,17 @@ class World:
                 # do something with the components
                 ... 
         """
-        for i in range(0, self._table_width):
-            if i in self._unused_entities:
-                continue
-            output_tuple = ()
-            for component_type in args:
-                # Allow the Entity type to be used as a component to retrieve entity ID
-                if component_type == Entity:
-                    output_tuple += (i,)
-                    continue
-                if component_type not in self._component_table:
-                    return None
-                component = self._component_table[component_type][i]
+        columns = []
+        for component_type in args:
+            if component_type is Entity:
+                columns.append(map(Entity, range(self._table_width)))
+            elif component_type in self._component_table:
+                columns.append(self._component_table)
+            else:
+                return
+        for row in zip(*columns):
+            for component in row:
                 if component is None:
                     break
-                output_tuple += (component,)
-            if len(output_tuple) == len(args):
-                yield output_tuple
-
-
-
+            else:
+                yield row

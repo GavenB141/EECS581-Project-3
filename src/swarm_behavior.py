@@ -3,9 +3,10 @@ Name: swarm_behavior.py
 Description: Components and systems for resolving swarm interactions.
 Author: Anthony Tran, Gaven Behrends, Sakthi 
 Created: 11.10.2026
-Revised: 12.7.2026
-Last update: GROW behavior
+Revised: 12.8.2026
+Last update: Use spatial grids
 '''
+from spatial_grid import swarm_grids, hive_grids
 import math
 from enum import Enum
 
@@ -61,6 +62,8 @@ class PostHoldBehavior:
 
 class SwarmBehaviorSystem(System):
     def run(self, world, dt):
+        self._swarm_grids = swarm_grids(world)
+        self._hive_grids = hive_grids(world)
         self._idle(world)
         self._chase(world, dt)
         self._hold(world, dt)
@@ -72,6 +75,7 @@ class SwarmBehaviorSystem(System):
         """
         Swarms with IDLE behavior wait for friendly swarms to approach and join them.
         """
+        merged: set[Entity] = set()
         for (
             id, position, velocity,
             team, behavior, health
@@ -85,23 +89,15 @@ class SwarmBehaviorSystem(System):
             velocity.x = 0
             velocity.y = 0
             # Look for nearest friendly swarm
-            target = None
-            target_distance = math.inf
-            for (
-                other_id, other_position, other_team,
-                other_health, other_behavior
-            ) in world.query(Entity, Position, Team, Health, SwarmBehaviorType):
-                if other_id == id or other_team.name != team.name:
-                    continue
-                distance = math.hypot(other_position.x - position.x, other_position.y - position.y)
-                if distance < target_distance:
-                    target_distance = distance
-                    target = other_position
-                    target_id = other_id
-                    target_health = other_health
-                    target_behavior = other_behavior
-            if target is None:
+            nearest, target_distance = self._swarm_grids[team.name].nearest(
+                position.x,
+                position.y,
+                accept=lambda item, me=id: item[0] != me and item[0] not in merged
+            )
+            if nearest is None:
                 continue
+            target, _, (target_id, target_health) = nearest
+            target_behavior = world.get(target_id, SwarmBehaviorType)
             # Merge if touching
             count_a = sum(health.counts.values())
             count_b = sum(target_health.counts.values())
@@ -111,6 +107,8 @@ class SwarmBehaviorSystem(System):
                     merge_swarms(world, target_id, id)
                 else:
                     merge_swarms(world, id, target_id)
+                merged.add(id)
+                merged.add(target_id)
             elif target_distance - touch_distance < IDLE_MERGE_RANGE:
                 # Move closer
                 dx = target.x - position.x
@@ -130,43 +128,25 @@ class SwarmBehaviorSystem(System):
                            Team, SwarmBehaviorType, Health)
             if health.bugs > 0
         ]
-        hives = [
-            (position, team, health) for position, team, health
-            in world.query(Position, Team, HiveHealth)
-            if health.current > 0
-        ]
         for id, position, velocity, team, behavior, health in swarms:
             if behavior != SwarmBehaviorType.CHASE:
                 continue
             # Wait by default
             velocity.x = 0
             velocity.y = 0
-            # Prefer opposing swarms, then attack a hive if none remain.
-            target = None
-            target_distance = math.inf
-            target_health = None
-            for _, other_position, _, other_team, _, other_health in swarms:
-                if other_team.name == team.name:
-                    continue
-                distance = math.hypot(other_position.x - position.x, other_position.y - position.y)
-                if distance < target_distance:
-                    target_distance = distance
-                    target = other_position
-                    target_health = other_health
-            if target is None:
-                for other_position, other_team, other_health in hives:
-                    if other_team.name == team.name:
-                        continue
-                    distance = math.hypot(
-                        other_position.x - position.x,
-                        other_position.y - position.y,
-                    )
-                    if distance < target_distance:
-                        target_distance = distance
-                        target = other_position
-                        target_health = other_health
-            if target is None:
+
+            # Get the nearest swarm or hive
+            enemy = Team.AI if team.name == Team.PLAYER else Team.PLAYER
+            nearest, target_distance = self._swarm_grids[enemy].nearest(position.x, position.y)
+            nearest_hive, hive_dist = self._hive_grids[enemy].nearest(position.x, position.y)
+            if nearest is None or hive_dist < target_distance:
+                nearest = nearest_hive
+                target_distance = hive_dist
+            if nearest is None:
                 continue
+            target, _, item = nearest
+            target_health = item[-1]
+
             # Set velocity to chase
             if isinstance(target_health, Health):
                 stop_distance = engagement_range(health, target_health.bugs) * 0.8
@@ -184,10 +164,6 @@ class SwarmBehaviorSystem(System):
         """
         Swarms with HOLD behavior remain still and attack enemies within a radius
         """
-        others = [
-            (o_pos, o_team.name, o_hp, swarm_radius(o_hp.bugs))
-            for o_pos, o_team, o_hp in world.query(Position, Team, Health)
-        ]
         for (e, position, velocity, behavior, team, health) in world.query(
             Entity, Position, Velocity, SwarmBehaviorType, Team, Health
         ):
@@ -205,16 +181,15 @@ class SwarmBehaviorSystem(System):
             target_distance = math.inf
             target_health: Health | None = None
             notice = HOLD_ATTACK_RANGE + swarm_radius(health.bugs)
-            for other_position, other_team, other_health, other_radius in others:
-                if other_team == team.name:
-                    continue
-                distance = math.hypot(other_position.x - position.x,
-                                      other_position.y - position.y)
-                edge = distance - other_radius
+            enemy = Team.AI if team.name == Team.PLAYER else Team.PLAYER
+            for o_pos, o_radius, (_, o_hp) in self._swarm_grids[enemy].near(position.x, position.y, notice):
+                distance = math.hypot(o_pos.x - position.x,
+                                      o_pos.y - position.y)
+                edge = distance - o_radius
                 if edge < notice and distance < target_distance:
                     target_distance = distance
-                    target = other_position
-                    target_health = other_health
+                    target = o_pos
+                    target_health = o_hp
 
             # Default to hold point
             if target is None:

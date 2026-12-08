@@ -3,9 +3,10 @@ Name: battle.py
 Description: Battle system
 Author: Cooper Fish, Gaven Behrends
 Created: 11.10.2026
-Updated: 12.7.2026
+Updated: 12.8.2026
 latest update: Improve _find_target performance
 '''
+from spatial_grid import swarm_grids, hive_grids
 
 import math
 import random
@@ -174,20 +175,8 @@ class BattleSystem(System):
                 self._hit(s.target, s.damage, s.effect, s.is_enemy)
 
         # Fire shots
-        from hive import Hive
-        self._swarm_targets = []
-        for o_pos, o_team, o_hp in world.query(Position, Team, Health):
-            o_bugs = o_hp.bugs
-            if o_bugs > 0:
-                self._swarm_targets.append(
-                    (o_pos, o_team.name, o_hp, swarm_radius(o_bugs))
-                )
-        self._hive_targets = [
-            (o_pos, o_team.name, hive.radius, o_hp)
-            for o_pos, o_team, hive, o_hp
-            in world.query(Position, Team, Hive, HiveHealth)
-            if o_hp.current > 0
-        ]
+        self._swarm_grids = swarm_grids(world)
+        self._hive_grids = hive_grids(world)
         for pos, team, hp, timers in world.query(
             Position, Team, Health, AttackTimers
         ):
@@ -238,25 +227,23 @@ class BattleSystem(System):
         nearest = None
         nearest_dist = math.inf
         smart = team.name == Team.AI and difficulty_settings.smart_npcs
-        radius = swarm_radius(hp.bugs)
-        range = kind_range(kind, bonus)
+        reach = swarm_radius(hp.bugs) + kind_range(kind, bonus)
         effect = BUG_STATS[kind].effect
-        for o_pos, o_team, o_hp, o_radius in self._swarm_targets:
-            if o_team == team.name:
-                continue
+        enemy = Team.AI if team.name == Team.PLAYER else Team.PLAYER
+        for o_pos, o_radius, (_, o_hp) in self._swarm_grids[enemy].near(pos.x, pos.y, reach):
             if smart and effect not in SAFE_AGAINST[o_hp.state]:
                 continue
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
-            if (dist <= radius + range + o_radius and dist < nearest_dist):
+            if (dist <= reach + o_radius and dist < nearest_dist):
                 nearest = (o_pos, o_hp, False)
                 nearest_dist = dist
-        for o_pos, o_team, hive, o_hp in self._hive_targets:
-            if o_team == team.name or o_hp.current <= 0:
+        for o_pos, o_radius, (_, hive, o_hp) in self._hive_grids[enemy].near(pos.x, pos.y, reach):
+            if o_hp.current <= 0:
                 continue
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
             # attack_reach assumes two swarms for computing radii.
             # compute using the hive radius directly instead
-            hive_reach = (radius + hive + range)
+            hive_reach = (o_radius + reach)
             if dist <= hive_reach and dist < nearest_dist:
                 nearest = (o_pos, o_hp, True)
                 nearest_dist = dist
