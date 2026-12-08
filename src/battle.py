@@ -175,10 +175,13 @@ class BattleSystem(System):
 
         # Fire shots
         from hive import Hive
-        self._swarm_targets = [
-            (o_pos, o_team.name, o_hp, o_hp.bugs)
-            for o_pos, o_team, o_hp in world.query(Position, Team, Health)
-        ]
+        self._swarm_targets = []
+        for o_pos, o_team, o_hp in world.query(Position, Team, Health):
+            o_bugs = o_hp.bugs
+            if o_bugs > 0:
+                self._swarm_targets.append(
+                    (o_pos, o_team.name, o_hp, swarm_radius(o_bugs))
+                )
         self._hive_targets = [
             (o_pos, o_team.name, hive.radius, o_hp)
             for o_pos, o_team, hive, o_hp
@@ -237,13 +240,14 @@ class BattleSystem(System):
         smart = team.name == Team.AI and difficulty_settings.smart_npcs
         radius = swarm_radius(hp.bugs)
         range = kind_range(kind, bonus)
-        for o_pos, o_team, o_hp, o_bugs in self._swarm_targets:
-            if o_team == team.name or o_bugs <= 0:
+        effect = BUG_STATS[kind].effect
+        for o_pos, o_team, o_hp, o_radius in self._swarm_targets:
+            if o_team == team.name:
                 continue
-            if smart and BUG_STATS[kind].effect not in SAFE_AGAINST[o_hp.state]:
+            if smart and effect not in SAFE_AGAINST[o_hp.state]:
                 continue
             dist = math.hypot(o_pos.x - pos.x, o_pos.y - pos.y)
-            if (dist <= radius + range + swarm_radius(o_bugs) and dist < nearest_dist):
+            if (dist <= radius + range + o_radius and dist < nearest_dist):
                 nearest = (o_pos, o_hp, False)
                 nearest_dist = dist
         for o_pos, o_team, hive, o_hp in self._hive_targets:

@@ -184,6 +184,10 @@ class SwarmBehaviorSystem(System):
         """
         Swarms with HOLD behavior remain still and attack enemies within a radius
         """
+        others = [
+            (o_pos, o_team.name, o_hp, swarm_radius(o_hp.bugs))
+            for o_pos, o_team, o_hp in world.query(Position, Team, Health)
+        ]
         for (e, position, velocity, behavior, team, health) in world.query(
             Entity, Position, Velocity, SwarmBehaviorType, Team, Health
         ):
@@ -201,14 +205,12 @@ class SwarmBehaviorSystem(System):
             target_distance = math.inf
             target_health: Health | None = None
             notice = HOLD_ATTACK_RANGE + swarm_radius(health.bugs)
-            for other_position, other_team, other_health in world.query(
-                Position, Team, Health
-            ):
-                if other_team.name == team.name:
+            for other_position, other_team, other_health, other_radius in others:
+                if other_team == team.name:
                     continue
                 distance = math.hypot(other_position.x - position.x,
                                       other_position.y - position.y)
-                edge = distance - swarm_radius(other_health.bugs)
+                edge = distance - other_radius
                 if edge < notice and distance < target_distance:
                     target_distance = distance
                     target = other_position

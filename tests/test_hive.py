@@ -10,7 +10,13 @@ from difficulty import difficulty_settings
 from food import CarryingFood, Food, FoodSystem, Wallet, spawn_food
 from food import wallet as game_wallet
 from game_screen import GameScreen
-from hive import Hive, HiveManagementSystem, HiveRenderSystem, hive_gen_rate
+from hive import (
+    Hive,
+    HiveManagementSystem,
+    HiveRenderSystem,
+    HiveSystem,
+    hive_gen_rate,
+)
 from stack_screen import PauseScreen, Screen, Stack, UpgradeScreen
 from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem
@@ -141,9 +147,10 @@ class HiveTest(unittest.TestCase):
         self.assertEqual(self.world.get(swarm, FoodDrop).amount, 1)
         self.assertEqual(wallet.stored_food, 0)
 
+        # Banking at the hive is HiveSystem's job
         swarm_position.x = self.hive_position.x
         swarm_position.y = self.hive_position.y
-        system.run(self.world, 0)
+        HiveSystem(wallet, 1).run(self.world, 0)
 
         self.assertEqual(self.world.get(swarm, FoodDrop).amount, 0)
         self.assertEqual(wallet.stored_food, 1)

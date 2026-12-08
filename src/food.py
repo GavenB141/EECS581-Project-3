@@ -124,37 +124,38 @@ class FoodSystem(System):
                 food_position.x = position.x
                 food_position.y = position.y
                 attached_food.add(carrying.food_entity)
-            if team.name != Team.PLAYER or health.bugs <= 0:
+            if team.name != Team.PLAYER:
                 continue
+            bugs = health.bugs
+            if bugs <= 0:
+                continue
+            reach = Hive.RADIUS + swarm_radius(bugs)
             if any(
                 hive_team.name == team.name
                 and math.hypot(position.x - hive_pos.x, position.y - hive_pos.y)
-                <= Hive.RADIUS + swarm_radius(health.bugs)
+                <= reach
                 for hive_pos, hive_team, _ in hives
             ):
                 self.wallet.deposit(world, entity)
                 world.delete_entity(carrying.food_entity)
                 world.remove(entity, CarryingFood)
 
-        swarms = [
-            (e, pos, team, hp) for e, pos, team, hp
-            in world.query(Entity, Position, Team, Health)
-            if hp.bugs > 0
-        ]
+        swarms = []
+        for e, pos, team, hp in world.query(Entity, Position, Team, Health):
+            bugs = hp.bugs
+            if bugs > 0:
+                swarms.append((e, pos, team, hp, swarm_radius(bugs) + 7))
         for food_entity, food_position, food in list(
             world.query(Entity, Position, Food)
         ):
             if food_entity in attached_food:
                 continue
             touching = None
-            for swarm_entity, position, team, health in swarms:
-                if (
-                    health.bugs > 0
-                    and math.hypot(
-                        position.x - food_position.x,
-                        position.y - food_position.y,
-                    ) <= swarm_radius(health.bugs) + 7
-                ):
+            for swarm_entity, position, team, health, reach in swarms:
+                if math.hypot(
+                    position.x - food_position.x,
+                    position.y - food_position.y,
+                ) <= reach:
                     touching = (
                         swarm_entity,
                         position,
@@ -189,7 +190,6 @@ class FoodSystem(System):
                     world.delete_entity(food_entity)
                     break
 
-        self._deposit_nearby(world, hives)
         count = sum(1 for _ in world.query(Food))
         self.timer -= dt
         if self.timer <= 0 and count < self.max_on_map:
@@ -200,25 +200,6 @@ class FoodSystem(System):
                 random.uniform(left, right),
                 random.uniform(top, bottom),
             )
-
-    def _deposit_nearby(self, world, hives):
-        from hive import Hive
-
-        for entity, position, team, health in world.query(
-            Entity, Position, Team, Health
-        ):
-            if team.name != Team.PLAYER or health.bugs <= 0:
-                continue
-            for hive_position, hive_team, hive in hives:
-                if (
-                    hive_team.name == team.name
-                    and math.hypot(
-                        position.x - hive_position.x,
-                        position.y - hive_position.y,
-                    ) <= hive.radius + swarm_radius(health.bugs)
-                ):
-                    self.wallet.deposit(world, entity)
-                    break
 
     def draw(self, world):
         for position, _ in world.query(Position, Food):

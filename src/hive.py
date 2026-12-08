@@ -140,15 +140,22 @@ class HiveSystem(System):
             if team.name == Team.PLAYER and 0 < health.current:
                 health.current = min(hive_max_hp(team.name, health),
                                      health.current + regen * dt)
+        player_hives = [
+            (hive_position, hive)
+            for hive_position, hive_team, hive, hive_health in hives
+            if hive_team.name == Team.PLAYER and hive_health.current > 0
+        ]
         for entity, position, team, health in world.query(
             Entity, Position, Team, Health
         ):
-            if team.name != Team.PLAYER or health.bugs <= 0:
+            if team.name != Team.PLAYER:
                 continue
-            for hive_position, hive_team, hive, hive_health in hives:
-                if hive_team.name != Team.PLAYER or hive_health.current <= 0:
-                    continue
-                reach = hive.radius + swarm_radius(health.bugs)
+            bugs = health.bugs
+            if bugs <= 0:
+                continue
+            radius = swarm_radius(bugs)
+            for hive_position, hive in player_hives:
+                reach = hive.radius + radius
                 if math.hypot(
                     position.x - hive_position.x,
                     position.y - hive_position.y,
