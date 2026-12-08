@@ -5,7 +5,7 @@ import pyray as rl
 
 from battle import AttackTimers, BattleSystem, FoodDrop, Health, HiveHealth, Team
 from bug_stats import BUG_STATS
-from common import Camera, MovementSystem, Position, Velocity
+from common import Camera, CameraFollow, MovementSystem, Position, Velocity
 from difficulty import difficulty_settings
 from food import CarryingFood, Food, FoodSystem, Wallet, spawn_food
 from food import wallet as game_wallet
@@ -276,7 +276,7 @@ class HiveTest(unittest.TestCase):
     def test_hive_popup_displays_carried_and_stored_food(self):
         wallet = Wallet()
         swarm = self.world.create_entity()
-        self.world.add(swarm, SwarmBehaviorType.KEYBOARD_CONTROL)
+        self.world.add(swarm, CameraFollow())
         self.world.add(swarm, FoodDrop(7))
         wallet.stored_food = 11
         manager = HiveManagementSystem(wallet)
@@ -441,7 +441,7 @@ class HiveTest(unittest.TestCase):
 
         draw_triangle.assert_called_once()
 
-    def test_moving_a_player_swarm_over_hive_opens_its_menu(self):
+    def test_moving_a_player_swarm_over_hive_does_not_open_menu(self):
         swarm = self.world.create_entity()
         self.world.add(swarm, Position(60, 0))
         self.world.add(swarm, Team(Team.PLAYER))
@@ -452,7 +452,93 @@ class HiveTest(unittest.TestCase):
         with patch.object(rl, "get_mouse_position", return_value=rl.Vector2(0, 0)):
             manager.handle_input(self.world, 1 / 60)
 
-        self.assertEqual(manager.open_hive, self.hive_entity)
+        self.assertIsNone(manager.open_hive)
+
+    def test_hovered_player_hive_is_highlighted(self):
+        manager = HiveManagementSystem()
+        with (
+            patch.object(rl, "get_mouse_position", return_value=rl.Vector2(100, 0)),
+            patch.object(rl, "is_mouse_button_pressed", return_value=False),
+        ):
+            manager.handle_input(self.world, 1 / 60)
+        with (
+            patch.object(rl, "get_screen_width", return_value=800),
+            patch.object(rl, "get_screen_height", return_value=600),
+            patch.object(rl, "draw_ring") as draw_ring,
+        ):
+            manager.draw(self.world)
+        draw_ring.assert_called_once()
+
+        with patch.object(rl, "get_mouse_position", return_value=rl.Vector2(400, 0)):
+            manager.handle_input(self.world, 1 / 60)
+        with (
+            patch.object(rl, "get_screen_width", return_value=800),
+            patch.object(rl, "get_screen_height", return_value=600),
+            patch.object(rl, "draw_ring") as draw_ring,
+        ):
+            manager.draw(self.world)
+        draw_ring.assert_not_called()
+
+    def test_tab_selection_restores_swarm_behavior(self):
+        swarms = []
+        for behavior in (SwarmBehaviorType.CHASE, SwarmBehaviorType.HOLD):
+            swarm = self.world.create_entity()
+            self.world.add(swarm, Position(0, 0))
+            self.world.add(swarm, Team(Team.PLAYER))
+            self.world.add(swarm, Health())
+            self.world.add(swarm, behavior)
+            swarms.append(swarm)
+        manager = SwarmManagementSystem()
+
+        with patch.object(rl, "is_key_pressed", return_value=False):
+            manager.run(self.world, 1 / 60)
+        self.assertEqual(manager.ordered_behavior, SwarmBehaviorType.CHASE)
+
+        with (
+            patch.object(rl, "is_key_pressed",
+                         side_effect=lambda key: key == rl.KeyboardKey.KEY_TAB),
+            patch.object(rl, "is_key_down", return_value=False),
+        ):
+            manager.run(self.world, 1 / 60)
+        self.assertEqual(manager.ordered_behavior, SwarmBehaviorType.HOLD)
+        self.assertEqual(self.world.get(swarms[0], SwarmBehaviorType),
+                         SwarmBehaviorType.CHASE)
+
+    def test_movement_keys_switch_to_keyboard_until_new_order_or_deselect(self):
+        swarms = []
+        for _ in range(2):
+            swarm = self.world.create_entity()
+            self.world.add(swarm, Position(0, 0))
+            self.world.add(swarm, Team(Team.PLAYER))
+            self.world.add(swarm, Health())
+            self.world.add(swarm, SwarmBehaviorType.CHASE)
+            swarms.append(swarm)
+        manager = SwarmManagementSystem()
+
+        def run(pressed=None, down=None):
+            with (
+                patch.object(rl, "is_key_pressed", side_effect=lambda k: k == pressed),
+                patch.object(rl, "is_key_down", side_effect=lambda k: k == down),
+            ):
+                manager.run(self.world, 1 / 60)
+
+        def behavior():
+            return self.world.get(swarms[0], SwarmBehaviorType)
+
+        run()
+        self.assertEqual(behavior(), SwarmBehaviorType.CHASE)
+        run(down=rl.KeyboardKey.KEY_W)
+        self.assertEqual(behavior(), SwarmBehaviorType.KEYBOARD_CONTROL)
+        run()
+        self.assertEqual(behavior(), SwarmBehaviorType.KEYBOARD_CONTROL)
+        run(pressed=rl.KeyboardKey.KEY_THREE)
+        self.assertEqual(behavior(), SwarmBehaviorType.HOLD)
+        run(down=rl.KeyboardKey.KEY_LEFT)
+        self.assertEqual(behavior(), SwarmBehaviorType.KEYBOARD_CONTROL)
+        run(pressed=rl.KeyboardKey.KEY_TAB)
+        self.assertEqual(behavior(), SwarmBehaviorType.HOLD)
+        self.assertEqual(self.world.get(swarms[1], SwarmBehaviorType),
+                         SwarmBehaviorType.CHASE)
 
     def test_uncontrolled_swarm_over_hive_does_not_open_menu(self):
         swarm = self.world.create_entity()
@@ -479,7 +565,7 @@ class HiveTest(unittest.TestCase):
 
         with (
             patch.object(rl, "draw_circle"),
-            patch.object(rl, "draw_circle_lines"),
+            patch.object(rl, "draw_ring"),
             patch.object(rl, "draw_text"),
             patch.object(rl, "draw_rectangle_rec") as draw_rect,
         ):

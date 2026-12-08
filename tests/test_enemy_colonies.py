@@ -153,14 +153,22 @@ class ColonyTest(unittest.TestCase):
         total = sum(hp.bugs for hp, _ in self.world.query(Health, Home))
         self.assertEqual(total, 6 * 20)
 
-    def test_distant_garrison_swarms_do_not_merge(self):
+    def test_distant_garrison_swarms_merge(self):
         for i in range(6):
             self._enemy(HIVE_X - 1200 + 400 * i, HIVE_Y)
 
         with patch("enemy_colonies.random.choice", side_effect=lambda seq: seq[0]):
             self.colony._merge(self.world, self.hive)
 
-        self.assertEqual(len(self._home_swarms()), 6)
+        self.assertEqual(len(self._home_swarms()), 5)
+
+    def test_few_garrison_swarms_do_not_merge(self):
+        for i in range(3):
+            self._enemy(HIVE_X + 50 * i, HIVE_Y)
+
+        self.colony._merge(self.world, self.hive)
+
+        self.assertEqual(len(self._home_swarms()), 3)
 
 
 class EnemyHiveRoundTest(unittest.TestCase):

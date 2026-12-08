@@ -26,19 +26,29 @@ class Hive:
     RADIUS = 32
     BASE_GENERATION_RATE = 0.5
 
-    def __init__(self, kind="biter", radius=RADIUS):
-        self.kind = kind
+    def __init__(self, kind="biter", radius=RADIUS, kinds=None):
+        self.kinds = dict(kinds) if kinds else {kind: 1}
         self.radius = radius
         self.bug_stock = {kind: 0 for kind in BUG_TYPES}
-        self.progress = 0.0
+        self.progress = {kind: 0.0 for kind in self.kinds}
+
+    @property
+    def size(self):
+        return sum(self.kinds.values())
+
+    @property
+    def kind(self):
+        """Most common kind"""
+        return max(self.kinds, key=self.kinds.get)
 
     def grow(self, dt, rate):
         """Generate bugs of this hive's kind. Costlier kinds grow slower."""
-        self.progress += rate / BUG_STATS[self.kind].cost * dt
-        whole = int(self.progress)
-        self.progress -= whole
-        self.bug_stock[self.kind] += whole
-
+        for kind, n in self.kinds.items():
+            self.progress[kind] += rate * n / BUG_STATS[kind].cost * dt
+            whole = int(self.progress[kind])
+            self.progress[kind] -= whole
+            self.bug_stock[kind] += whole
+        
     def can_evolve(self, kind, wallet, reserved_biters=0):
         """Check whether a biter can evolve."""
         return (
@@ -60,8 +70,6 @@ class Hive:
 
         return True
 
-    
-
 
 def hive_gen_rate(team, round_number):
     rate = Hive.BASE_GENERATION_RATE * (1 + 0.25 * (round_number - 1))
@@ -73,15 +81,6 @@ def hive_gen_rate(team, round_number):
     return rate
 
 
-def spawn_hive(world, x, y, radius=Hive.RADIUS, team=Team.PLAYER):
-    entity = world.create_entity()
-    world.add(entity, Position(x, y))
-    world.add(entity, Team(team))
-    world.add(entity, Hive(radius))
-    world.add(entity, HiveHealth())
-    return entity
-
-
 class HiveRenderSystem(System):
     def draw(self, world):
         for position, team, hive, health in world.query(
@@ -91,9 +90,16 @@ class HiveRenderSystem(System):
             rl.draw_circle(
                 int(position.x), int(position.y), hive.radius, rl.DARKBROWN
             )
-            rl.draw_circle_lines(
-                int(position.x), int(position.y), hive.radius, BUG_COLORS[hive.kind]
-            )
+            
+            # Draw ring of bug kinds in the hive
+            start = 0
+            thickness = hive.size
+            for kind, n in hive.kinds.items():
+                arc = 360 * n / hive.size
+                rl.draw_ring((position.x, position.y), hive.radius - thickness,
+                             hive.radius, start, start + arc, 16, BUG_COLORS[kind])
+                start += arc
+                
             rl.draw_circle(int(position.x), int(position.y), 8, color)
             rl.draw_text(
                 "HIVE",
@@ -214,7 +220,7 @@ class HiveManagementSystem(System):
         self.open_hive = None
         self.selection = {}
         self.stock = {}
-        self._near_hives = set()
+        self._hovered = None  # (position, hive) under the mouse
         self._held_button = None
         self._held_time = 0.0
         self._repeat_timer = 0.0
@@ -230,34 +236,10 @@ class HiveManagementSystem(System):
         if self.open_hive not in hives:
             self._close()
 
-        nearby = set()
-
-        from swarm_behavior import SwarmBehaviorType  # local import
-        for _, position, team, health, behavior in world.query(
-            Entity, Position, Team, Health, SwarmBehaviorType
-        ):
-            if (
-                team.name != Team.PLAYER or health.bugs <= 0
-                or behavior != SwarmBehaviorType.KEYBOARD_CONTROL
-            ):
-                continue
-            for entity, (hive_position, hive) in hives.items():
-                if math.hypot(
-                    position.x - hive_position.x, position.y - hive_position.y
-                ) <= hive.radius + swarm_radius(health.bugs):
-                    nearby.add(entity)
-        newly_nearby = nearby - self._near_hives
-        self._near_hives = nearby
-
         mouse = rl.get_mouse_position()
+        self._hovered = None
         if self.open_hive is not None:
             self._update_menu_input(world, mouse, dt)
-            return
-        if newly_nearby:
-            entity = next(iter(newly_nearby))
-            self._open(entity, hives[entity][1])
-            return
-        if not rl.is_mouse_button_pressed(self.MENU_BUTTON):
             return
         world_mouse = mouse
         camera = next((camera for (camera,) in world.query(Camera)), None)
@@ -265,7 +247,10 @@ class HiveManagementSystem(System):
             world_mouse = rl.get_screen_to_world_2d(mouse, camera.camera)
         for entity, (position, hive) in hives.items():
             if math.hypot(world_mouse.x - position.x, world_mouse.y - position.y) <= hive.radius:
-                self._open(entity, hive)
+                if rl.is_mouse_button_pressed(self.MENU_BUTTON):
+                    self._open(entity, hive)
+                else:
+                    self._hovered = (position, hive)
                 break
 
     def _open(self, entity, hive):
@@ -378,15 +363,16 @@ class HiveManagementSystem(System):
             bugs=total,
         )
         self._close()
+        
     def _unlocked_evolutions(self, world):
         """Find specialized variants unlocked through conquest."""
         return {
-            hive.kind
-            for team, hive, health in world.query(
+            k for team, hive, health in world.query(
                 Team, Hive, HiveHealth
             )
             if team.name == Team.PLAYER
             and health.current > 0
+            for k in hive.kinds
         }
 
     def _evolution_buttons(self, panel):
@@ -448,6 +434,7 @@ class HiveManagementSystem(System):
 
     def draw(self, world):
         self._draw_hive_indicator(world)
+        self._draw_hover_highlight(world)
         if self.open_hive is None:
             return
         hive = world.get(self.open_hive, Hive)
@@ -473,7 +460,7 @@ class HiveManagementSystem(System):
             int(panel.x + 28), int(panel.y + 76), 16, rl.YELLOW,
         )
         for index, kind in enumerate(BUG_TYPES):
-            if hive.bug_stock.get(kind, 0) == 0 and kind != hive.kind:
+            if hive.bug_stock.get(kind, 0) == 0 and kind not in hive.kinds:
                 continue
             y = panel.y + 104 + index * self.ROW_HEIGHT
             rl.draw_text(
@@ -550,6 +537,20 @@ class HiveManagementSystem(System):
                 14,
                 rl.WHITE
             )
+
+    def _draw_hover_highlight(self, world):
+        """Ring a player hive under the mouse to show it can be clicked."""
+        if self.open_hive is not None or self._hovered is None:
+            return
+        position, hive = self._hovered
+        center = rl.Vector2(position.x, position.y)
+        radius = hive.radius
+        camera = next((camera for (camera,) in world.query(Camera)), None)
+        if camera is not None:
+            center = rl.get_world_to_screen_2d(center, camera.camera)
+            radius *= camera.camera.zoom
+        rl.draw_ring(center, radius + 2, radius + 6, 0, 360, 48,
+                     rl.Color(255, 255, 255, 180))
 
     def _draw_hive_indicator(self, world):
         hives = [

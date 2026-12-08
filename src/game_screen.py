@@ -94,13 +94,10 @@ class GameScreen(Screen):
         selected_health = next(
             (
                 health
-                for team, health, behavior in self.world.query(
-                    Team, Health, SwarmBehaviorType
+                for team, health, _ in self.world.query(
+                    Team, Health, CameraFollow
                 )
-                if (
-                    team.name == Team.PLAYER
-                    and behavior == SwarmBehaviorType.KEYBOARD_CONTROL
-                )
+                if team.name == Team.PLAYER
             ),
             None,
         )
@@ -235,9 +232,9 @@ class GameScreen(Screen):
         )
         self.world.add(main_swarm, CameraFollow())
                 
-    def _start_next_round(self):
+    def _start_next_round(self, advance=1):
         """Set up the next round."""
-        self.round += 1
+        self.round += advance
         self.hive_system.round_number = self.round
         self._heal_player_for_round()
 
@@ -246,12 +243,13 @@ class GameScreen(Screen):
         # Choose how many enemy hives to spawn
         # Ratio of enemy/player hives
         HIVE_RATIO = {"Easy": 0.5, "Normal": 0.75, "Hard": 1.0}
-        hive_teams = [
-            team.name for team, hp in self.world.query(Team, HiveHealth)
+        hives = [
+            (team.name, hive.size)
+            for team, hive, hp in self.world.query(Team, Hive, HiveHealth)
             if hp.current > 0
         ]
-        player_hive_count = hive_teams.count(Team.PLAYER)
-        enemy_hive_count = hive_teams.count(Team.AI)
+        player_hive_count = sum(s for n, s in hives if n == Team.PLAYER)
+        enemy_hive_count = sum(s for n, s in hives if n == Team.AI)
         target = max(1, math.floor(0.5 + player_hive_count *
                                    HIVE_RATIO[difficulty_settings.mode]))
         # Spawn hives
@@ -282,13 +280,14 @@ class GameScreen(Screen):
             player_victory = team.name == Team.AI
             team.name = Team.PLAYER if player_victory else Team.AI
 
-            self.world.add(entity, Hive(kind=hive.kind))
-            self.world.add(entity, HiveHealth(500 + 150 * (self.round - 1)))
+            self.world.add(entity, Hive(radius=hive.radius, kinds=hive.kinds))
+            self.world.add(entity,
+                           HiveHealth((500 + 150 * (self.round - 1)) * hive.size))
 
             # advance rounds when a hive is captured
             if player_victory:
-                wallet.bank(HIVE_CAPTURE_FOOD_REWARD)
-                self._start_next_round()
+                wallet.bank(HIVE_CAPTURE_FOOD_REWARD * hive.size)
+                self._start_next_round(hive.size)
             else:
                 self.world.remove(entity, CameraFollow)
 

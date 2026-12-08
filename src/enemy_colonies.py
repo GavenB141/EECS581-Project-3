@@ -14,7 +14,7 @@ from common import TRAVERSABLE, Position
 from hive import Hive
 from swarm_behavior import HoldPoint, SwarmBehaviorType, merge_swarms
 from swarm_management import spawn_swarm
-from world import Entity, System
+from world import Entity, System, World
 
 TERRITORY = 400
 SPAWN_AT = 15  # Stock needed before a swarm leaves the hive
@@ -25,7 +25,8 @@ RETREAT_RATIO = 0.8  # Enemies run away below this ratio
 
 def spawn_threshold(hive: Hive):
     """Threshold at which enemy hives choose to output their bugs"""
-    return max(1, round(SPAWN_AT / BUG_STATS[hive.kind].cost))
+    cost = sum(BUG_STATS[k].cost * n for k, n in hive.kinds.items()) / hive.size
+    return max(1, round(SPAWN_AT * hive.size / cost))
 
 
 class Home:
@@ -79,6 +80,7 @@ class ColonySystem(System):
                         SwarmBehaviorType.HOLD, mix=mix, bugs=total)
         world.add(e, Home(hive))
         world.add(e, HoldPoint(*_patrol_point(hive_pos)))
+        self._merge(world, hive)
 
     def _think(self, world, hive_pos, hive):
         
@@ -121,24 +123,64 @@ class ColonySystem(System):
                 world.add(e, SwarmBehaviorType.HOLD)
                 world.add(e, HoldPoint(*_patrol_point(hive_pos)))
 
+        self._merge_hives(world)
         if not intruder:
             self._merge(world, hive)
 
     def _merge(self, world, hive):
-        """Merge swarms randomly if there are enough"""
-        THRESH = 5
+        """Merge swarms"""
         idle = [
             (e, pos) for e, pos, hp, home
             in world.query(Entity, Position, Health, Home)
             if home.hive is hive and not home.attacking
         ]
-        if len(idle) > THRESH:
+        if len(idle) >= 4:
             a, pa = random.choice(idle)
-            b, pb = min((s for s in idle if s[0] != a),
+            b, _ = min((s for s in idle if s[0] != a),
                         key=lambda s: math.hypot(s[1].x - pa.x, s[1].y - pa.y))
-            if math.hypot(pb.x - pa.x, pb.y - pa.y) < 200:
-                merge_swarms(world, a, b)
+            merge_swarms(world, a, b)
 
+    def _merge_hives(self, world):
+        """Find a hive pair to merge. Applies to player hives too."""
+        HIVE_MERGE_RANGE = 300
+        hives = [
+            (e, pos, team.name) for e, pos, team, hive, hp
+            in world.query(Entity, Position, Team, Hive, HiveHealth)
+            if hp.current > 0
+        ]
+        for i, (a, pos_a, team_a) in enumerate(hives):
+            for b, pos_b, team_b in hives[i + 1:]:
+                if (
+                    team_a != team_b or
+                    math.hypot(pos_a.x - pos_b.x, pos_a.y - pos_b.y)
+                    > HIVE_MERGE_RANGE
+                ):
+                    continue
+                _combine_hives(world, a, b)
+                return
+
+
+def _combine_hives(world: World, a: Entity, b: Entity):
+    hive_a = world.get(a, Hive)
+    hive_b = world.get(b, Hive)
+    assert isinstance(hive_a, Hive) and isinstance(hive_b, Hive)
+    hp_a = world.get(a, HiveHealth)
+    hp_b = world.get(b, HiveHealth)
+    assert isinstance(hp_a, HiveHealth) and isinstance(hp_b, HiveHealth)
+    for kind, n in hive_b.kinds.items():
+        hive_a.kinds[kind] = hive_a.kinds.get(kind, 0) + n
+        hive_a.progress.setdefault(kind, 0.0)
+    hive_a.radius = Hive.RADIUS * math.sqrt(hive_a.size)
+    hp_a.max_hp += hp_b.max_hp
+    hp_a.current += hp_b.current
+    for kind, n in hive_b.bug_stock.items():
+        hive_a.bug_stock[kind] += n
+    if getattr(world.get(a, Team), "name", "") == Team.AI:
+        for home, in world.query(Home):
+            if home.hive is hive_b:
+                home.hive = hive_a
+    world.delete_entity(b)
+        
 
 def _patrol_point(hive_pos):
     """Choose a point around the hive to guard"""

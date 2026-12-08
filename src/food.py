@@ -6,7 +6,7 @@ import random
 import pyray as rl
 
 from battle import FoodDrop, Health, Team
-from common import Position
+from common import CameraFollow, Position
 from swarm_renderer import swarm_radius
 from world import Entity, System
 
@@ -64,11 +64,8 @@ class Wallet:
 def carried_food(world):
     """Food carried by the controlled swarm. For display only;
     banking goes through each swarm's own FoodDrop."""
-    from swarm_behavior import SwarmBehaviorType
-
-    for behavior, drop in world.query(SwarmBehaviorType, FoodDrop):
-        if behavior == SwarmBehaviorType.KEYBOARD_CONTROL:
-            return drop.amount
+    for _, drop in world.query(CameraFollow, FoodDrop):
+        return drop.amount
     return 0
 
 

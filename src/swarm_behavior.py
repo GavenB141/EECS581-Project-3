@@ -6,7 +6,6 @@ Created: 11.10.2026
 Revised: 12.8.2026
 Last update: Use spatial grids
 '''
-from spatial_grid import swarm_grids, hive_grids
 import math
 from enum import Enum
 
@@ -19,6 +18,7 @@ from common import Position, Velocity
 from difficulty import difficulty_settings
 from food import CarryingFood, Food
 from hive import Hive
+from spatial_grid import hive_grids, swarm_grids
 from swarm_renderer import SwarmParticles, swarm_radius
 from upgrade_tree import get_upgrade_tree
 from world import Entity, System, World
@@ -37,6 +37,23 @@ def swarm_speed(team, health):
     else:
         base = difficulty_settings.enemy_speed
     return base * swarm_speed_multiplier(health.counts)
+
+
+MOVE_KEYS = {
+    rl.KeyboardKey.KEY_A: (-1, 0),
+    rl.KeyboardKey.KEY_D: (1, 0),
+    rl.KeyboardKey.KEY_W: (0, -1),
+    rl.KeyboardKey.KEY_S: (0, 1),
+    rl.KeyboardKey.KEY_LEFT: (-1, 0),
+    rl.KeyboardKey.KEY_RIGHT: (1, 0),
+    rl.KeyboardKey.KEY_UP: (0, -1),
+    rl.KeyboardKey.KEY_DOWN: (0, 1),
+}
+
+
+def movement_key_down():
+    """Whether any movement key is held"""
+    return any(rl.is_key_down(key) for key in MOVE_KEYS)
 
 
 class SwarmBehaviorType(Enum):
@@ -83,7 +100,7 @@ class SwarmBehaviorSystem(System):
             Entity, Position, Velocity,
             Team, SwarmBehaviorType, Health
         ):
-            if behavior != SwarmBehaviorType.IDLE:
+            if behavior not in (SwarmBehaviorType.IDLE, SwarmBehaviorType.CHASE):
                 continue
             # Wait by default
             velocity.x = 0
@@ -98,6 +115,11 @@ class SwarmBehaviorSystem(System):
                 continue
             target, _, (target_id, target_health) = nearest
             target_behavior = world.get(target_id, SwarmBehaviorType)
+            if (
+                behavior == SwarmBehaviorType.CHASE
+                and target_behavior != SwarmBehaviorType.CHASE
+            ):
+                continue
             # Merge if touching
             count_a = sum(health.counts.values())
             count_b = sum(target_health.counts.values())
@@ -326,14 +348,10 @@ class SwarmBehaviorSystem(System):
                 continue
             dx = 0
             dy = 0
-            if rl.is_key_down(rl.KeyboardKey.KEY_A) or rl.is_key_down(rl.KeyboardKey.KEY_LEFT):
-                dx -= 1
-            if rl.is_key_down(rl.KeyboardKey.KEY_D) or rl.is_key_down(rl.KeyboardKey.KEY_RIGHT):
-                dx += 1
-            if rl.is_key_down(rl.KeyboardKey.KEY_W) or rl.is_key_down(rl.KeyboardKey.KEY_UP):
-                dy -= 1
-            if rl.is_key_down(rl.KeyboardKey.KEY_S) or rl.is_key_down(rl.KeyboardKey.KEY_DOWN):
-                dy += 1
+            for key, (kx, ky) in MOVE_KEYS.items():
+                if rl.is_key_down(key):
+                    dx += kx
+                    dy += ky
             magnitude = math.hypot(dx, dy)
             if magnitude != 0:
                 speed = swarm_speed(team, health)

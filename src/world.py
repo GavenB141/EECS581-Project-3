@@ -164,7 +164,7 @@ class World:
             if component_type is Entity:
                 columns.append(map(Entity, range(self._table_width)))
             elif component_type in self._component_table:
-                columns.append(self._component_table)
+                columns.append(self._component_table[component_type])
             else:
                 return
         for row in zip(*columns):

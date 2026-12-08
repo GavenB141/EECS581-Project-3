@@ -3,8 +3,8 @@ Name: swarm_management.py
 Description: System for managing multiple player swarms
 Author: Gaven Behrends
 Created: 12.3.2026
-Revised: 12.7.2026
-Last update: Add GROW tab
+Revised: 12.8.2026
+Last update: Control changes
 '''
 import math
 
@@ -12,10 +12,15 @@ import numpy as np
 import pyray as rl
 
 from battle import FORMATIONS, AttackTimers, FoodDrop, Health, HiveHealth, Team
-from common import TRAVERSABLE, Camera, CameraFollow, Position, Velocity
+from common import TRAVERSABLE, CameraFollow, Position, Velocity
 from food import CarryingFood
 from hive import Hive
-from swarm_behavior import HoldPoint, PostHoldBehavior, SwarmBehaviorType
+from swarm_behavior import (
+    HoldPoint,
+    PostHoldBehavior,
+    SwarmBehaviorType,
+    movement_key_down,
+)
 from swarm_renderer import TYPE_INDEX, SwarmParticles, swarm_radius
 from world import Entity, System, World
 
@@ -47,8 +52,9 @@ class SwarmManagementSystem(System):
         self._cycle_swarms(world)
         if rl.is_key_pressed(rl.KeyboardKey.KEY_Q):
             self._split_swarm(world)
-        self._select_behavior()
-        self._click_select_swarm(world)
+        self._select_behavior(world)
+        if movement_key_down():
+            world.add(self.selected_swarm, SwarmBehaviorType.KEYBOARD_CONTROL)
 
         if rl.is_key_pressed(rl.KeyboardKey.KEY_F):
             self._cycle_formation(world)
@@ -71,36 +77,19 @@ class SwarmManagementSystem(System):
             if team.name == Team.PLAYER and hp.current > 0
         ]
 
-    def _select_behavior(self):
-        if rl.is_key_pressed(rl.KeyboardKey.KEY_ONE):
-            self.ordered_behavior = SwarmBehaviorType.IDLE
-        elif rl.is_key_pressed(rl.KeyboardKey.KEY_TWO):
-            self.ordered_behavior = SwarmBehaviorType.CHASE
-        elif rl.is_key_pressed(rl.KeyboardKey.KEY_THREE):
-            self.ordered_behavior = SwarmBehaviorType.HOLD
-        elif rl.is_key_pressed(rl.KeyboardKey.KEY_FOUR):
-            self.ordered_behavior = SwarmBehaviorType.GATHER
-        elif rl.is_key_pressed(rl.KeyboardKey.KEY_FIVE):
-            self.ordered_behavior = SwarmBehaviorType.GROW
-
-    def _click_select_swarm(self, world: World):
-        if not rl.is_mouse_button_pressed(rl.MouseButton.MOUSE_BUTTON_LEFT):
-            return
-        camera = next((c for (c,) in world.query(Camera)), None)
-        clicked = rl.get_mouse_position()
-        if isinstance(camera, Camera):
-            clicked = rl.get_screen_to_world_2d(clicked, camera.camera)
-        nearest_swarm: Entity | None = None
-        nearest_dist = math.inf
-        for id, position, health, team in world.query(Entity, Position, Health, Team):
-            if team.name != Team.PLAYER:
-                continue
-            dist = math.hypot(position.x - clicked.x, position.y - clicked.y)
-            if dist < swarm_radius(health.bugs) and dist < nearest_dist:
-                nearest_swarm = id
-                nearest_dist = dist
-        if nearest_swarm is not None:
-            self._select_swarm(world, nearest_swarm)
+    def _select_behavior(self, world: World):
+        keys = {
+            rl.KeyboardKey.KEY_ONE: SwarmBehaviorType.IDLE,
+            rl.KeyboardKey.KEY_TWO: SwarmBehaviorType.CHASE,
+            rl.KeyboardKey.KEY_THREE: SwarmBehaviorType.HOLD,
+            rl.KeyboardKey.KEY_FOUR: SwarmBehaviorType.GATHER,
+            rl.KeyboardKey.KEY_FIVE: SwarmBehaviorType.GROW,
+        }
+        for key, behavior in keys.items():
+            if rl.is_key_pressed(key):
+                self.ordered_behavior = behavior
+                world.add(self.selected_swarm, behavior)
+                return
 
     def _cycle_swarms(self, world: World):
         if rl.is_key_pressed(rl.KeyboardKey.KEY_TAB):
@@ -202,7 +191,8 @@ class SwarmManagementSystem(System):
                 mask = picks[i]
                 world.add(sub_swarm, SwarmParticles.from_dots(parts.pos[mask], parts.kind[mask]))
             if i == 0:
-                world.add(sub_swarm, self.ordered_behavior)
+                world.add(sub_swarm, world.get(swarm, SwarmBehaviorType)
+                          or self.ordered_behavior)
                 self._select_swarm(world, sub_swarm)
             else:
                 world.add(sub_swarm, SwarmBehaviorType.HOLD)
@@ -212,14 +202,21 @@ class SwarmManagementSystem(System):
         world.delete_entity(swarm)
     
     def _select_swarm(self, world: World, swarm: Entity):
-        if self.selected_swarm in self.player_swarms:
-            world.add(self.selected_swarm, self.ordered_behavior) # Overrides
+        # A deselected swarm leaves keyboard control for its ordered behavior
+        if (
+            self.selected_swarm in self.player_swarms
+            and world.get(self.selected_swarm, SwarmBehaviorType)
+            == SwarmBehaviorType.KEYBOARD_CONTROL
+        ):
+            world.add(self.selected_swarm, self.ordered_behavior)
         self.selected_swarm = swarm
         current = world.get(self.selected_swarm, SwarmBehaviorType)
-        if (not isinstance(current, SwarmBehaviorType)
-                or current == SwarmBehaviorType.KEYBOARD_CONTROL):
+        if not isinstance(current, SwarmBehaviorType):
             current = SwarmBehaviorType.IDLE
-        world.add(self.selected_swarm, SwarmBehaviorType.KEYBOARD_CONTROL)
+            world.add(self.selected_swarm, current)
+        # Keyboard swarms keep the old order to return to
+        if current != SwarmBehaviorType.KEYBOARD_CONTROL:
+            self.ordered_behavior = current
         world.add(self.selected_swarm, CameraFollow())
 
     def draw(self, world: World):
