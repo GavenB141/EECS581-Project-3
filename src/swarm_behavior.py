@@ -16,7 +16,7 @@ from battle import FoodDrop, Health, HiveHealth, Team
 from bug_stats import engagement_range, swarm_speed_multiplier
 from common import Position, Velocity
 from difficulty import difficulty_settings
-from food import Food
+from food import Food, CarryingFood
 from hive import Hive
 from swarm_renderer import SwarmParticles, swarm_radius
 from upgrade_tree import get_upgrade_tree
@@ -60,8 +60,8 @@ class PostHoldBehavior:
 class SwarmBehaviorSystem(System):
     def run(self, world, dt):
         self._idle(world)
-        self._chase(world)
-        self._hold(world)
+        self._chase(world, dt)
+        self._hold(world, dt)
         self._gather(world)
         self._keyboard(world)
 
@@ -116,7 +116,7 @@ class SwarmBehaviorSystem(System):
                 velocity.x = dx * speed / target_distance
                 velocity.y = dy * speed / target_distance
 
-    def _chase(self, world):
+    def _chase(self, world, dt):
         """
         Swarms with CHASE behavior continually seek out enemies to attack.
         """
@@ -172,11 +172,12 @@ class SwarmBehaviorSystem(System):
             dx = target.x - position.x
             dy = target.y - position.y
             if target_distance > 1e-6:
-                step = max(0.0, min(swarm_speed(team, health), target_distance - stop_distance))
+                gap = max(0.0, target_distance - stop_distance)
+                step = min(swarm_speed(team, health), gap / dt) if dt > 0 else 0.0
                 velocity.x = dx * step / target_distance
                 velocity.y = dy * step / target_distance
 
-    def _hold(self, world):
+    def _hold(self, world, dt):
         """
         Swarms with HOLD behavior remain still and attack enemies within a radius
         """
@@ -231,7 +232,8 @@ class SwarmBehaviorSystem(System):
             # Set velocity to chase
             dx = target.x - position.x
             dy = target.y - position.y
-            step = max(0.0, min(swarm_speed(team, health), target_distance - stop_distance))
+            gap = max(0.0, target_distance - stop_distance)
+            step = min(swarm_speed(team, health), gap / dt) if dt > 0 else 0.0
             velocity.x = dx * step / target_distance
             velocity.y = dy * step / target_distance
 
@@ -323,6 +325,10 @@ def merge_swarms(world: World, main_swarm: Entity, merging_swarm: Entity):
     swarm_b = world.get(merging_swarm, Health)
     if not isinstance(swarm_a, Health) or not isinstance(swarm_b, Health):
         return
+
+    carry_b = world.get(merging_swarm, CarryingFood)
+    if isinstance(carry_b, CarryingFood):
+        world.delete_entity(carry_b.food_entity)
     
     for kind, n in swarm_b.counts.items():
         swarm_a.counts[kind] = swarm_a.counts.get(kind, 0) + n

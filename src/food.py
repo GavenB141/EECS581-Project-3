@@ -170,7 +170,8 @@ class FoodSystem(System):
                     drop = FoodDrop(0)
                     world.add(swarm_entity, drop)
                 drop.amount += food.value
-                if behavior == SwarmBehaviorType.GATHER:
+                carrying = world.get(swarm_entity, CarryingFood)
+                if behavior == SwarmBehaviorType.GATHER and carrying is None:
                     world.add(swarm_entity, CarryingFood(food_entity))
                 else:
                     world.delete_entity(food_entity)

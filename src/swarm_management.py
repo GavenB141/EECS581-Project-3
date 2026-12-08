@@ -13,6 +13,7 @@ import pyray as rl
 
 from battle import FORMATIONS, AttackTimers, FoodDrop, Health, HiveHealth, Team
 from common import TRAVERSABLE, Camera, CameraFollow, Position, Velocity
+from food import CarryingFood
 from hive import Hive
 from swarm_behavior import HoldPoint, PostHoldBehavior, SwarmBehaviorType
 from swarm_renderer import TYPE_INDEX, SwarmParticles, swarm_radius
@@ -156,6 +157,10 @@ class SwarmManagementSystem(System):
         held_food = 0
         if isinstance(drop, FoodDrop):
             held_food = drop.amount
+
+        carrying = world.get(swarm, CarryingFood)
+        if isinstance(carrying, CarryingFood):
+            world.delete_entity(carrying.food_entity)
 
         total = h.bugs
         ring = 100 + swarm_radius(total)
