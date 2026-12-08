@@ -408,7 +408,7 @@ class HiveTest(unittest.TestCase):
         self.assertEqual(new_enemy[1].current, new_enemy[1].max_hp)
         self.assertEqual(game_wallet.stored_food, 25)
 
-        game._capture_destroyed_enemy_hives()
+        game._capture_destroyed_hives()
         self.assertEqual(game_wallet.stored_food, 25)
         self.assertEqual(
             len(list(game.world.query(Entity, Position, Team, Hive, HiveHealth))),

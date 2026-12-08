@@ -3,21 +3,29 @@ Name: battle.py
 Description: Battle system
 Author: Cooper Fish, Gaven Behrends
 Created: 11.10.2026
-Updated: 12.6.2026
-latest update: add npc modes
+Updated: 12.7.2026
+latest update: Remove max health
 '''
 
 import math
 import random
 from dataclasses import dataclass
 
-from bug_stats import BUG_STATS, FIRE, ICE, NORMAL, POISON, attack_reach, kind_range, swarm_radius
+from bug_stats import (
+    BUG_STATS,
+    FIRE,
+    ICE,
+    NORMAL,
+    POISON,
+    attack_reach,
+    kind_range,
+    swarm_radius,
+)
 from common import Position
 from difficulty import difficulty_settings
 from projectile_renderer import ProjectileRenderSystem
 from upgrade_tree import (
     DAMAGE_INCREASE_PER_LEVEL,
-    HEALTH_REGENERATION_PER_LEVEL,
     STATUS_DURATION_INCREASE_PER_LEVEL,
     get_upgrade_tree,
 )
@@ -65,12 +73,11 @@ def range_bonus_for(team_name):
         return 0.0
     return get_upgrade_tree().range_bonus()
 
-def max_bugs_for(team_name, hp):
-    """Swarm size cap, including the player's Max Health upgrade."""
+def hive_max_hp(team_name, health):
+    """Hive HP cap, including the player's Hive Health upgrade."""
     if team_name != Team.PLAYER:
-        return hp.max_bugs
-    return max(hp.max_bugs,
-               round(hp.max_bugs * get_upgrade_tree().max_health_multiplier()))
+        return health.max_hp
+    return round(health.max_hp * get_upgrade_tree().max_health_multiplier())
 
 def split_bugs(total, weights):
     weight_sum = sum(weights.values())
@@ -84,14 +91,12 @@ def split_bugs(total, weights):
 
 class Health:
     def __init__(self, bugs=100, mix=None):
-        self.max_bugs = bugs
         self.mix = dict(mix or DEFAULT_MIX)
         self.counts = split_bugs(bugs, self.mix)
         self.state = NORMAL
         self.tick_timer = 0.0
         self.dot_damage = 0
         self.status_time_left = 5.0
-        self.regeneration_progress = 0.0
         self.formation = "Standard"
 
     @property
@@ -103,14 +108,6 @@ class Health:
         value = max(0, int(value))
         weights = self.counts if self.bugs > 0 else self.mix
         self.counts = split_bugs(value, weights)
-
-    @property
-    def max_hp(self):
-        return self.max_bugs
-
-    @max_hp.setter
-    def max_hp(self, value):
-        self.max_bugs = value
 
     @property
     def current(self):
@@ -214,41 +211,13 @@ class BattleSystem(System):
         ):
             if hp.bugs <= 0 and drop.amount > 0:
                 carrying = world.get(entity, CarryingFood)
-                if team.name == Team.PLAYER:
-                    if isinstance(carrying, CarryingFood):
-                        continue
+                if team.name == Team.PLAYER and isinstance(carrying, CarryingFood):
+                    continue
                 spawn_food(world, pos.x, pos.y, drop.amount)
-
-        self._regenerate_player_swarms(world, dt)
 
         dead = [e for e, hp in world.query(Entity, Health) if hp.bugs <= 0]
         for e in dead:
             world.delete_entity(Entity(e))
-
-    def _regenerate_player_swarms(self, world, dt):
-        regeneration_rate = (
-            get_upgrade_tree().health_regeneration.level
-            * HEALTH_REGENERATION_PER_LEVEL
-        )
-        if regeneration_rate <= 0:
-            return
-
-        for team, hp in world.query(Team, Health):
-            if team.name != Team.PLAYER or hp.bugs <= 0:
-                hp.regeneration_progress = 0.0
-                continue
-            cap = max_bugs_for(team.name, hp)
-            if hp.bugs >= cap:
-                hp.regeneration_progress = 0.0
-
-            hp.regeneration_progress += dt * regeneration_rate
-            recovered = int(hp.regeneration_progress)
-            if recovered <= 0:
-                continue
-
-            previous_bugs = hp.bugs
-            hp.bugs = min(cap, previous_bugs + recovered)
-            hp.regeneration_progress -= hp.bugs - previous_bugs
 
     def _find_target(self, world, pos, team, hp, kind):
         """Nearest enemy within the reach of this bug kind"""

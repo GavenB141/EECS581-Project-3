@@ -1,10 +1,10 @@
 '''
 Name: swarm_behavior.py
 Description: Components and systems for resolving swarm interactions.
-Author: Anthony Tran, Gaven Behrends , Sakthi 
+Author: Anthony Tran, Gaven Behrends, Sakthi 
 Created: 11.10.2026
-Revised: 12.6.2026
-Last update: GATHER behavior
+Revised: 12.7.2026
+Last update: Bug fix
 '''
 import math
 from enum import Enum
@@ -13,7 +13,7 @@ import numpy as np
 import pyray as rl
 
 from battle import FoodDrop, Health, HiveHealth, Team
-from bug_stats import engagement_range , swarm_speed_multiplier
+from bug_stats import engagement_range, swarm_speed_multiplier
 from common import Position, Velocity
 from food import Food
 from hive import Hive
@@ -323,7 +323,6 @@ def merge_swarms(world: World, main_swarm: Entity, merging_swarm: Entity):
     
     for kind, n in swarm_b.counts.items():
         swarm_a.counts[kind] = swarm_a.counts.get(kind, 0) + n
-    swarm_a.max_bugs += swarm_b.max_bugs
     parts_a.pos = np.concatenate([parts_a.pos, parts_b.pos])
     parts_a.kind = np.concatenate([parts_a.kind, parts_b.kind])
 

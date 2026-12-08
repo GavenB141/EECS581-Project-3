@@ -7,7 +7,7 @@ from battle import Health, Team
 from game_screen import GameScreen
 from options import OptionsScreen, display_settings
 from stack_screen import Stack
-from upgrade_tree import get_upgrade_tree
+from upgrade_tree import HEALTH_REGENERATION_PER_LEVEL, get_upgrade_tree
 
 
 class GameHudTest(unittest.TestCase):
@@ -123,8 +123,8 @@ class GameHudTest(unittest.TestCase):
             rendered_text = self._render_game_text(game)
             self.assertIn("Spitter damage: 5 per attack", rendered_text)
             self.assertIn("Poison: 4 damage/s for 6s", rendered_text)
-            self.assertIn("Health regeneration: 1 bugs/s", rendered_text)
-            self.assertIn("Round heal: 7% max health", rendered_text)
+            self.assertIn(f"Hive health regeneration: {HEALTH_REGENERATION_PER_LEVEL:g}/s", rendered_text)
+            self.assertIn("Hive round heal: 7% max health", rendered_text)
             self.assertIn("Hive growth: +0.75 bugs/s", rendered_text)
 
             options = OptionsScreen(Stack())

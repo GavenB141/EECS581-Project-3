@@ -3,14 +3,14 @@ import math
 
 import pyray as rl
 
-from battle import Health, HiveHealth, Team
+from battle import Health, HiveHealth, Team, hive_max_hp
 from bug_stats import BUG_COLORS, BUG_STATS
 from common import Camera, CameraFollow, Position
-from food import carried_food
 from difficulty import difficulty_settings
+from food import carried_food
 from swarm_renderer import swarm_radius
-from upgrade_tree import get_upgrade_tree
-from world import Entity, System, World
+from upgrade_tree import HEALTH_REGENERATION_PER_LEVEL, get_upgrade_tree
+from world import Entity, System
 
 BUG_TYPES = tuple(BUG_COLORS)
 EVOLUTION_COSTS = {
@@ -105,7 +105,8 @@ class HiveRenderSystem(System):
             bar = rl.Rectangle(
                 position.x - 23, position.y - hive.radius - 14, 46, 6
             )
-            ratio = max(0.0, min(1.0, health.current / health.max_hp))
+            ratio = max(0.0,
+                        min(1.0, health.current / hive_max_hp(team.name, health)))
             health_bar = rl.Rectangle(bar.x, bar.y, bar.width * ratio, bar.height)
             rl.draw_rectangle_rec(bar, rl.DARKGRAY)
             rl.draw_rectangle_rec(
@@ -130,10 +131,15 @@ class HiveSystem(System):
     def run(self, world, dt):
         self.popup_timer = max(0.0, self.popup_timer - dt)
         hives = list(world.query(Position, Team, Hive, HiveHealth))
-        # Generate bugs
-        for (_, team, hive, _) in hives:
+
+        # Generate bugs and apply healing
+        regen = get_upgrade_tree().health_regeneration.level * HEALTH_REGENERATION_PER_LEVEL
+        for (_, team, hive, health) in hives:
             assert isinstance(hive, Hive)
             hive.grow(dt, hive_gen_rate(team, self.round_number))
+            if team.name == Team.PLAYER and 0 < health.current:
+                health.current = min(hive_max_hp(team.name, health),
+                                     health.current + regen * dt)
         for entity, position, team, health in world.query(
             Entity, Position, Team, Health
         ):

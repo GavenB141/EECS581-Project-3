@@ -20,6 +20,7 @@ from battle import (
     Health,
     HiveHealth,
     Team,
+    hive_max_hp,
 )
 from bug_stats import FIRE, ICE, POISON
 from common import (
@@ -158,10 +159,10 @@ class GameScreen(Screen):
         lines.extend(
             (
                 f"Swarm size: {selected_health.bugs}",
-                ("Health regeneration: "
+                ("Hive health regeneration: "
                 f"{tree.health_regeneration.level * HEALTH_REGENERATION_PER_LEVEL:g}"
-                " bugs/s"),
-                f"Round heal: {tree.round_heal_percent():g}% max health",
+                "/s"),
+                f"Hive round heal: {tree.round_heal_percent():g}% max health",
                 f"Hive growth: +{hive_gen_rate(Team.PLAYER, self.round)} bugs/s",
             )
         )
@@ -182,7 +183,6 @@ class GameScreen(Screen):
         # Build world
         self.arena = ARENA
         self.round = 1
-        self.round_heal_percent = get_upgrade_tree().round_heal_percent()
         self.result = None
         self.food_starting_balance = wallet.stored_food
         wallet.start_run()
@@ -268,30 +268,30 @@ class GameScreen(Screen):
         self.world.add(entity, Hive(kind=kind))
         self.world.add(entity, HiveHealth(500 + 150 * (self.round - 1)))
 
-    def _capture_destroyed_enemy_hives(self):
+    def _capture_destroyed_hives(self):
         destroyed_hives = [
             (entity, team, hive)
             for entity, _, team, hive, health in self.world.query(
                 Entity, Position, Team, Hive, HiveHealth
             )
-            if team.name == Team.AI and health.current <= 0
+            if health.current <= 0
         ]
         if not destroyed_hives:
             return
 
-        # growth = get_upgrade_tree().hive_growth
-        # growth_level = growth.level if growth is not None else 0
         for entity, team, hive in destroyed_hives:
-            team.name = Team.PLAYER
+            player_victory = team.name == Team.AI
+            team.name = Team.PLAYER if player_victory else Team.AI
 
-            captured_hive = Hive(kind=hive.kind)
-            # captured_hive.generate(self.round, growth_level)
-            self.world.add(entity, captured_hive)
-            self.world.add(entity, HiveHealth())
-            wallet.bank(HIVE_CAPTURE_FOOD_REWARD)
+            self.world.add(entity, Hive(kind=hive.kind))
+            self.world.add(entity, HiveHealth(500 + 150 * (self.round - 1)))
 
             # advance rounds when a hive is captured
-            self._start_next_round()
+            if player_victory:
+                wallet.bank(HIVE_CAPTURE_FOOD_REWARD)
+                self._start_next_round()
+            else:
+                self.world.remove(entity, CameraFollow)
 
     def _random_enemy_hive_position(self):
         left = self.arena.x + Hive.RADIUS + 16
@@ -321,11 +321,12 @@ class GameScreen(Screen):
 
     def _heal_player_for_round(self):
         heal_percent = get_upgrade_tree().round_heal_percent()
-        self.round_heal_percent = heal_percent
+        for team, health in self.world.query(Team, HiveHealth):
+            if team.name == Team.PLAYER and health.current > 0:
+                cap = hive_max_hp(team.name, health)
+                health.current = min(cap, health.current + round(cap * heal_percent / 100))
         for team, health in self.world.query(Team, Health):
             if team.name == Team.PLAYER:
-                heal_amount = round(health.max_hp * heal_percent / 100)
-                health.bugs = min(health.max_hp, health.bugs + heal_amount)
                 health.state = NORMAL
 
     def handle_input(self):
@@ -344,12 +345,13 @@ class GameScreen(Screen):
             return
 
         dt = rl.get_frame_time()
+        hive_menu_was_open = self.hive_management.open_hive is not None
         self.hive_management.handle_input(self.world, dt)
-        if self.hive_management.open_hive is not None:
+        if hive_menu_was_open or self.hive_management.open_hive is not None:
             return
 
         self.world.update(dt)
-        self._capture_destroyed_enemy_hives()
+        self._capture_destroyed_hives()
 
         # Game over when no player hives exist
         alive = any(

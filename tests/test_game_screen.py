@@ -3,7 +3,9 @@ from unittest.mock import patch
 
 import pyray as rl
 
-from battle import FoodDrop, Health, Position, Team, HiveHealth
+from battle import ON_FIRE, FoodDrop, Health, Position, Team, HiveHealth
+from bug_stats import NORMAL
+from common import CameraFollow
 from food import FoodSystem, wallet
 from hive import Hive
 from main import GameScreen
@@ -156,6 +158,18 @@ class GameScreenTest(unittest.TestCase):
             patch.object(rl, "is_key_pressed", return_value=False),
         ):
             self.game.update()
+        # The click that closes the menu must not reach the world
+        self.assertIsNone(self.game.hive_management.open_hive)
+        self.assertEqual(food_system.timer, 2)
+
+        with (
+            patch.object(rl, "get_mouse_position", return_value=rl.Vector2(0, 0)),
+            patch.object(rl, "is_mouse_button_pressed", return_value=False),
+            patch.object(rl, "is_mouse_button_down", return_value=False),
+            patch.object(rl, "is_key_down", return_value=False),
+            patch.object(rl, "is_key_pressed", return_value=False),
+        ):
+            self.game.update()
         self.assertLess(food_system.timer, 2)
 
     def test_defeating_enemy_advances_round_without_game_over(self):
@@ -177,27 +191,78 @@ class GameScreenTest(unittest.TestCase):
         self.assertIsNone(self.game.result)
         self.assertIs(self.stack.peek(), self.game)
 
-    def test_round_recovery_heals_and_upgrades(self):
-        player_health = next(
+    def _hive_health(self, team_name):
+        return next(
+            health for team, health in self.game.world.query(Team, HiveHealth)
+            if team.name == team_name
+        )
+
+    def test_round_recovery_heals_living_player_hives_only(self):
+        player_health = self._hive_health(Team.PLAYER)
+        enemy_health = self._hive_health(Team.AI)
+        self.game._spawn_hive(400, 300, Team.PLAYER)
+        dead_health = next(
+            health for team, health in self.game.world.query(Team, HiveHealth)
+            if team.name == Team.PLAYER and health is not player_health
+        )
+
+        tree = get_upgrade_tree()
+        previous = (tree.round_recovery.level, tree.max_health.level)
+        try:
+            tree.max_health.level = 0
+            tree.round_recovery.level = 0
+            player_health.current = 100
+            enemy_health.current = 100
+            dead_health.current = 0
+            self.game._heal_player_for_round()
+            self.assertEqual(player_health.current, 125)  # 5% of 500
+            self.assertEqual(enemy_health.current, 100)
+            self.assertEqual(dead_health.current, 0)
+
+            tree.round_recovery.level = 1
+            player_health.current = 100
+            self.game._heal_player_for_round()
+            self.assertEqual(player_health.current, 135)  # 7% of 500
+
+            player_health.current = 499
+            self.game._heal_player_for_round()
+            self.assertEqual(player_health.current, 500)
+        finally:
+            tree.round_recovery.level, tree.max_health.level = previous
+
+    def test_round_recovery_clears_swarm_status(self):
+        swarm_health = next(
             health for team, health in self.game.world.query(Team, Health)
             if team.name == Team.PLAYER
         )
-        player_health.max_hp = 100
-        player_health.bugs = 40
+        swarm_health.bugs = 10
+        swarm_health.state = ON_FIRE
 
-        recovery = get_upgrade_tree().round_recovery
-        original_level = recovery.level
-        try:
-            recovery.level = 0
-            self.game._heal_player_for_round()
-            self.assertEqual(player_health.bugs, 45)
+        self.game._heal_player_for_round()
 
-            recovery.level = 1
-            player_health.bugs = 40
-            self.game._heal_player_for_round()
-            self.assertEqual(player_health.bugs, 47)
-        finally:
-            recovery.level = original_level
+        self.assertEqual(swarm_health.state, NORMAL)
+        self.assertEqual(swarm_health.bugs, 10)  # swarms never regrow
+
+    def test_destroyed_player_hive_is_taken_by_enemy(self):
+        self.game._spawn_hive(400, 300, Team.PLAYER)  # survivor, so no game over
+        lost = next(
+            entity for entity, team, _ in self.game.world.query(Entity, Team, Hive)
+            if team.name == Team.PLAYER
+        )
+        lost_hive = self.game.world.get(lost, Hive)
+        self.game.world.add(lost, CameraFollow())
+        self.game.world.get(lost, HiveHealth).current = 0
+        stored = wallet.stored_food
+
+        self.game._capture_destroyed_hives()
+
+        self.assertEqual(self.game.world.get(lost, Team).name, Team.AI)
+        self.assertEqual(self.game.world.get(lost, Hive).kind, lost_hive.kind)
+        health = self.game.world.get(lost, HiveHealth)
+        self.assertEqual(health.current, health.max_hp)
+        self.assertIsNone(self.game.world.get(lost, CameraFollow))
+        self.assertEqual(self.game.round, 1)
+        self.assertEqual(wallet.stored_food, stored)
 
     def test_buttons_reposition_when_window_is_resized(self):
         title_button = self.game.buttons[0]

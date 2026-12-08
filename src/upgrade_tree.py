@@ -2,13 +2,13 @@
 Name: upgrade_tree.py
 Description: Upgrade Tree
 Author: Ashton Spencer
-Last Modified: 11.15.2026
+Last Modified: 12.7.2026
 '''
 
 DAMAGE_INCREASE_PER_LEVEL = 0.1
 STATUS_DURATION_INCREASE_PER_LEVEL = 1.0
 UPGRADE_COST_REDUCTION = 0.25
-HEALTH_REGENERATION_PER_LEVEL = 1.0
+HEALTH_REGENERATION_PER_LEVEL = 5.0
 ATTACK_SPEED_INCREASE_PER_LEVEL = 0.10  
 GENERAL_DAMAGE_INCREASE_PER_LEVEL = 0.05  
 ATTACK_RANGE_INCREASE_PER_LEVEL = 10.0  
@@ -85,12 +85,12 @@ class upgrade_tree:
         self.hive_growth = swarm_speed.add_child(
             upgrade("Hive Growth", 5, 25, 1.5, swarm_speed)
         )
-        max_health = root.add_child(upgrade("Max Health", 5, 12, 1.25, root))
+        max_health = root.add_child(upgrade("Hive Health", 5, 12, 1.25, root))
         self.health_regeneration = max_health.add_child(
-            upgrade("Health Regeneration", 5, 18, 1.35, max_health)
+            upgrade("Hive Regeneration", 5, 18, 1.35, max_health)
         )
         self.round_recovery = self.health_regeneration.add_child(
-            upgrade("Round Recovery", 5, 20, 1.35, self.health_regeneration)
+            upgrade("Hive Recovery", 5, 20, 1.35, self.health_regeneration)
         )
         self.damage_upgrades = {
             "biter": self.hive_growth.add_child(

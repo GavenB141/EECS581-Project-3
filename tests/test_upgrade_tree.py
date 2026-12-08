@@ -3,12 +3,16 @@ from unittest.mock import patch
 
 import pyray as rl
 
-from battle import BattleSystem, FREEZING, Health, ON_FIRE, POISONED, Team
+from battle import (
+    BattleSystem, FREEZING, Health, HiveHealth, ON_FIRE, POISONED, Team,
+    hive_max_hp,
+)
 from bug_stats import BUG_STATS, FIRE, ICE, POISON
 from common import Position
-from food import wallet
+from food import Wallet, wallet
+from hive import Hive, HiveSystem
 from stack_screen import Button, Stack, UpgradeScreen
-from upgrade_tree import get_upgrade_tree
+from upgrade_tree import HEALTH_REGENERATION_PER_LEVEL, get_upgrade_tree
 from world import Entity, World
 
 
@@ -246,47 +250,69 @@ class UpgradeTreeTest(unittest.TestCase):
             for upgrade, level in zip(upgrades, previous_levels):
                 upgrade.level = level
 
-    def test_health_regeneration_heals_living_player_swarms(self):
+    def _add_hive(self, world, team_name, current):
+        entity = world.create_entity()
+        world.add(entity, Position(0, 0))
+        world.add(entity, Team(team_name))
+        world.add(entity, Hive())
+        health = HiveHealth(500)
+        health.current = current
+        world.add(entity, health)
+        return health
+
+    def test_hive_regeneration_heals_living_player_hives(self):
         tree = get_upgrade_tree()
-        regeneration = tree.health_regeneration
-        previous_level = regeneration.level
+        previous = (tree.health_regeneration.level, tree.max_health.level)
         world = World()
         try:
-            regeneration.level = 1
+            tree.health_regeneration.level = 1
+            tree.max_health.level = 0
+            player = self._add_hive(world, Team.PLAYER, 400)
+            full = self._add_hive(world, Team.PLAYER, 500)
+            enemy = self._add_hive(world, Team.AI, 400)
+            dead = self._add_hive(world, Team.PLAYER, 0)
+
+            HiveSystem(Wallet(), 1).run(world, 2.0)
+
+            rate = HEALTH_REGENERATION_PER_LEVEL
+            self.assertAlmostEqual(player.current, 400 + 2 * rate)
+            self.assertEqual(full.current, 500)
+            self.assertEqual(enemy.current, 400)
+            self.assertEqual(dead.current, 0)  # left for capture
+        finally:
+            tree.health_regeneration.level, tree.max_health.level = previous
+
+    def test_hive_health_upgrade_raises_player_cap_only(self):
+        tree = get_upgrade_tree()
+        previous = tree.max_health.level
+        try:
+            tree.max_health.level = 0
+            base = HiveHealth(500)
+            self.assertEqual(hive_max_hp(Team.PLAYER, base), 500)
+
+            tree.max_health.level = 1
+            self.assertGreater(hive_max_hp(Team.PLAYER, base), 500)
+            self.assertEqual(hive_max_hp(Team.AI, base), 500)
+        finally:
+            tree.max_health.level = previous
+
+    def test_swarms_never_regrow(self):
+        tree = get_upgrade_tree()
+        previous = tree.health_regeneration.level
+        world = World()
+        try:
+            tree.health_regeneration.level = 5
             player = world.create_entity()
             player_health = Health(bugs=10)
             player_health.bugs = 9
             world.add(player, Team(Team.PLAYER))
             world.add(player, player_health)
 
-            enemy = world.create_entity()
-            enemy_health = Health(bugs=10)
-            enemy_health.bugs = 9
-            world.add(enemy, Team(Team.AI))
-            world.add(enemy, enemy_health)
+            BattleSystem().run(world, 10.0)
 
-            dead_player = world.create_entity()
-            dead_health = Health(bugs=10)
-            dead_health.bugs = 0
-            world.add(dead_player, Team(Team.PLAYER))
-            world.add(dead_player, dead_health)
-
-            battle = BattleSystem()
-            battle.run(world, 0.5)
             self.assertEqual(player_health.bugs, 9)
-
-            battle.run(world, 0.5)
-            self.assertEqual(player_health.bugs, 10)
-            self.assertEqual(player_health.regeneration_progress, 0)
-            self.assertEqual(enemy_health.bugs, 9)
-            self.assertFalse(
-                any(
-                    entity == dead_player
-                    for entity, _ in world.query(Entity, Health)
-                )
-            )
         finally:
-            regeneration.level = previous_level
+            tree.health_regeneration.level = previous
 
     def test_upgrade_screen_renders_and_purchases_tree_nodes(self):
         tree = get_upgrade_tree()
@@ -317,8 +343,8 @@ class UpgradeTreeTest(unittest.TestCase):
                     "Attack Range",
                     "Burner Damage",
                     "Freeze Duration",
-                    "Health Regeneration",
-                    "Round Recovery",
+                    "Hive Regeneration",
+                    "Hive Recovery",
                     "Hive Growth",
                 ):
                     self.assertIn(name, rendered_text)

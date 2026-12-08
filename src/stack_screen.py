@@ -277,9 +277,9 @@ class UpgradeScreen(Screen):
         "Poison Duration": (400, 420),
         "Swarm Speed": (580, 180),
         "Hive Growth": (720, 120),
-        "Max Health": (580, 420),
-        "Health Regeneration": (720, 400),
-        "Round Recovery": (720, 500),
+        "Hive Health": (580, 420),
+        "Hive Regeneration": (720, 400),
+        "Hive Recovery": (720, 500),
     }
     NODE_WIDTH = 132
     NODE_HEIGHT = 84
@@ -474,7 +474,7 @@ class UpgradeScreen(Screen):
         if recovery.is_unlocked():
             heal_status = f"Round heal: {tree.round_heal_percent():g}%"
         else:
-            heal_status = "Round heal: unlock Round Recovery"
+            heal_status = "Round heal: unlock Hive Recovery"
         rl.draw_text(
             heal_status,
             int(18 * scale),
