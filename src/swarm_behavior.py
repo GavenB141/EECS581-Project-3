@@ -14,7 +14,7 @@ import pyray as rl
 
 from battle import FoodDrop, Health, HiveHealth, Team
 from bug_stats import engagement_range, swarm_speed_multiplier
-from common import Position, Velocity
+from common import CameraFollow, Position, Velocity
 from difficulty import difficulty_settings
 from food import CarryingFood, Food
 from hive import Hive
@@ -70,6 +70,7 @@ class HoldPoint:
     def __init__(self, x, y):
         self.x = x
         self.y = y
+
 
 class PostHoldBehavior:
     """A behavior to swap to after reaching the hold point. For split swarms"""
@@ -190,8 +191,9 @@ class SwarmBehaviorSystem(System):
             Entity, Position, Velocity, SwarmBehaviorType, Team, Health
         ):
             if behavior != SwarmBehaviorType.HOLD:
-                world.remove(e, HoldPoint)
-                world.remove(e, PostHoldBehavior)
+                if behavior != SwarmBehaviorType.KEYBOARD_CONTROL:
+                    world.remove(e, HoldPoint)
+                    world.remove(e, PostHoldBehavior)
                 continue
             # Find hold point
             p = world.get(e, HoldPoint)
@@ -397,5 +399,6 @@ def merge_swarms(world: World, main_swarm: Entity, merging_swarm: Entity):
     if isinstance(drop_b, FoodDrop):
         total += drop_b.amount
     world.add(main_swarm, FoodDrop(total))
-
+    if world.get(merging_swarm, CameraFollow) is not None:
+        world.add(main_swarm, CameraFollow())
     world.delete_entity(merging_swarm)

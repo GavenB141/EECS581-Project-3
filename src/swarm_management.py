@@ -48,7 +48,11 @@ class SwarmManagementSystem(System):
             self._cycle_hives(world, hives)
             return
         if self.selected_swarm not in self.player_swarms:
-            self._select_swarm(world, self.player_swarms[0])
+            followed = next(
+                (e for e in self.player_swarms if world.get(e, CameraFollow)),
+                self.player_swarms[0]
+            )
+            self._select_swarm(world, followed)
         self._cycle_swarms(world)
         if rl.is_key_pressed(rl.KeyboardKey.KEY_Q):
             self._split_swarm(world)
@@ -88,6 +92,8 @@ class SwarmManagementSystem(System):
         for key, behavior in keys.items():
             if rl.is_key_pressed(key):
                 self.ordered_behavior = behavior
+                if behavior == SwarmBehaviorType.HOLD:
+                    world.remove(self.selected_swarm, HoldPoint)
                 world.add(self.selected_swarm, behavior)
                 return
 

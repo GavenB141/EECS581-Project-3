@@ -67,6 +67,7 @@ class ColonySystem(System):
         # Each hive potentially adjusts its strategy
         for pos, hive in hives:
             self._think(world, pos, hive)
+        self._merge_hives(world)
 
     def _spawn(self, world, hive_pos, hive):
         """Empty the hive into a new swarm"""
@@ -123,7 +124,6 @@ class ColonySystem(System):
                 world.add(e, SwarmBehaviorType.HOLD)
                 world.add(e, HoldPoint(*_patrol_point(hive_pos)))
 
-        self._merge_hives(world)
         if not intruder:
             self._merge(world, hive)
 
@@ -148,16 +148,20 @@ class ColonySystem(System):
             in world.query(Entity, Position, Team, Hive, HiveHealth)
             if hp.current > 0
         ]
+        gone = set()
         for i, (a, pos_a, team_a) in enumerate(hives):
+            if a in gone:
+                continue
             for b, pos_b, team_b in hives[i + 1:]:
                 if (
+                    b in gone or
                     team_a != team_b or
                     math.hypot(pos_a.x - pos_b.x, pos_a.y - pos_b.y)
                     > HIVE_MERGE_RANGE
                 ):
                     continue
                 _combine_hives(world, a, b)
-                return
+                gone.add(b)
 
 
 def _combine_hives(world: World, a: Entity, b: Entity):
