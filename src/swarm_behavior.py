@@ -303,7 +303,7 @@ class SwarmBehaviorSystem(System):
         # Hives already targeted this frame
         claimed: set[Entity] = set()
         for (id, position, velocity, behavior, health, team) in world.query(
-            Entity, Position, Velocity, Team, Hive, HiveHealth
+            Entity, Position, Velocity, SwarmBehaviorType, Health, Team
         ):
             if behavior != SwarmBehaviorType.GROW:
                 continue
@@ -330,13 +330,13 @@ class SwarmBehaviorSystem(System):
             if best_dist <= hive.radius + swarm_radius(health.bugs):
                 for kind, n in hive.bug_stock.items():
                     if n > 0:
-                        health.counts[kind] - health.counts.get(kind, 0) + n
+                        health.counts[kind] = health.counts.get(kind, 0) + n
                         hive.bug_stock[kind] = 0
                 continue
             # Otherwise set velocity towards it
             speed = swarm_speed(team, health)
-            velocity.x = (h_pos.x - position.x) * speed / dist
-            velocity.y = (h_pos.y - position.y) * speed / dist
+            velocity.x = (h_pos.x - position.x) * speed / best_dist
+            velocity.y = (h_pos.y - position.y) * speed / best_dist
 
     def _keyboard(self, world):
         """
