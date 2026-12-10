@@ -26,7 +26,6 @@ from world import Entity, System, World
 IDLE_MERGE_RANGE = 120.0
 HOLD_ATTACK_RANGE = 240.0
 GATHER_RETURN_THRESH = 1
-GROW_MIN_RATIO = 0.01
 PLAYER_SPEED = 200
 
 
@@ -72,6 +71,20 @@ class HoldPoint:
         self.y = y
 
 
+class GrowTarget:
+    """Hive a GROW swarm is travelling to."""
+    def __init__(self, hive):
+        self.hive = hive
+
+
+def _grow_score(hive, dist, speed):
+    """Bugs gained per second of travel, counting growth on the way."""
+    travel = dist / speed + 1.0
+    expected = (sum(hive.bug_stock.values())
+                + hive.size * Hive.BASE_GENERATION_RATE * travel)
+    return expected / travel
+
+
 class PostHoldBehavior:
     """A behavior to swap to after reaching the hold point. For split swarms"""
     def __init__(self, behavior: SwarmBehaviorType):
@@ -101,7 +114,10 @@ class SwarmBehaviorSystem(System):
             Entity, Position, Velocity,
             Team, SwarmBehaviorType, Health
         ):
-            if behavior not in (SwarmBehaviorType.IDLE, SwarmBehaviorType.CHASE):
+            if (
+                behavior != SwarmBehaviorType.IDLE
+                and not (behavior == SwarmBehaviorType.CHASE and team.name == Team.AI)
+            ):
                 continue
             # Wait by default
             velocity.x = 0
@@ -303,48 +319,70 @@ class SwarmBehaviorSystem(System):
         Swarms with GROW behavior visit friendly hives
         and recruit their entire stock
         """
-        hives = [
-            (e, pos, team.name, hive) for e, pos, team, hive, hp
+        hives = {
+            e: (pos, team.name, hive) for e, pos, team, hive, hp
             in world.query(Entity, Position, Team, Hive, HiveHealth)
             if hp.current > 0
+        }
+        growers = [
+            row for row in world.query(
+                Entity, Position, Velocity, SwarmBehaviorType, Health, Team
+            )
+            if row[3] == SwarmBehaviorType.GROW
         ]
-        # Hives already targeted this frame
+        # Hives other GROW swarms are already heading to
         claimed: set[Entity] = set()
-        for (id, position, velocity, behavior, health, team) in world.query(
-            Entity, Position, Velocity, SwarmBehaviorType, Health, Team
-        ):
-            if behavior != SwarmBehaviorType.GROW:
-                continue
+        for row in growers:
+            target = world.get(row[0], GrowTarget)
+            if isinstance(target, GrowTarget) and target.hive in hives:
+                claimed.add(target.hive)
+
+        for (id, position, velocity, _, health, team) in growers:
             velocity.x = 0
             velocity.y = 0
-            # Choose a hive with a good stock/distance ratio
-            best = None
-            best_ratio = GROW_MIN_RATIO
-            best_dist = math.inf
-            for h_id, h_pos, h_team, hive in hives:
-                stock = sum(hive.bug_stock.values())
-                dist = math.hypot(h_pos.x - position.x, h_pos.y - position.y)
-                ratio = stock / (dist + 200)
-                if h_team != team.name or h_id in claimed or ratio < best_ratio:
+            speed = swarm_speed(team, health)
+
+            # Keep the current target while its hive is alive
+            target = world.get(id, GrowTarget)
+            if isinstance(target, GrowTarget) and target.hive in hives:
+                h_id = target.hive
+            else:
+                h_id = self._pick_grow_hive(position, team.name, speed,
+                                            hives, claimed)
+                if h_id is None:
                     continue
-                best = (h_id, h_pos, hive)
-                best_ratio = ratio
-                best_dist = dist
-            if best is None:
-                continue
-            h_id, h_pos, hive = best
-            claimed.add(h_id)
-            # If touching the hive, recruit its bugs
-            if best_dist <= hive.radius + swarm_radius(health.bugs):
+                claimed.add(h_id)
+                world.add(id, GrowTarget(h_id))
+
+            h_pos, _, hive = hives[h_id]
+            dist = math.hypot(h_pos.x - position.x, h_pos.y - position.y)
+            # If touching the hive, recruit its bugs and pick a new target
+            if dist <= hive.radius + swarm_radius(health.bugs):
                 for kind, n in hive.bug_stock.items():
                     if n > 0:
                         health.counts[kind] = health.counts.get(kind, 0) + n
                         hive.bug_stock[kind] = 0
+                world.remove(id, GrowTarget)
+                claimed.discard(h_id)
                 continue
             # Otherwise set velocity towards it
-            speed = swarm_speed(team, health)
-            velocity.x = (h_pos.x - position.x) * speed / best_dist
-            velocity.y = (h_pos.y - position.y) * speed / best_dist
+            velocity.x = (h_pos.x - position.x) * speed / dist
+            velocity.y = (h_pos.y - position.y) * speed / dist
+
+    def _pick_grow_hive(self, position, team_name, speed, hives, claimed):
+        """Best scoring friendly hive, preferring ones nobody else claimed."""
+        def score(h_id):
+            h_pos, _, hive = hives[h_id]
+            dist = math.hypot(h_pos.x - position.x, h_pos.y - position.y)
+            return _grow_score(hive, dist, speed)
+
+        friendly = [h_id for h_id, (_, name, _) in hives.items()
+                    if name == team_name]
+        free = [h_id for h_id in friendly if h_id not in claimed]
+        candidates = free or friendly
+        if not candidates:
+            return None
+        return max(candidates, key=score)
 
     def _keyboard(self, world):
         """

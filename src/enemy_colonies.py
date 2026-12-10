@@ -175,8 +175,9 @@ def _combine_hives(world: World, a: Entity, b: Entity):
         hive_a.kinds[kind] = hive_a.kinds.get(kind, 0) + n
         hive_a.progress.setdefault(kind, 0.0)
     hive_a.radius = Hive.RADIUS * math.sqrt(hive_a.size)
-    hp_a.max_hp += hp_b.max_hp
-    hp_a.current += hp_b.current
+    fraction = (hp_a.current + hp_b.current) / (hp_a.max_hp + hp_b.max_hp)
+    hp_a.max_hp = math.hypot(hp_a.max_hp, hp_b.max_hp)
+    hp_a.current = fraction * hp_a.max_hp
     for kind, n in hive_b.bug_stock.items():
         hive_a.bug_stock[kind] += n
     if getattr(world.get(a, Team), "name", "") == Team.AI:

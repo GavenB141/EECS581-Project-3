@@ -18,7 +18,7 @@ from hive import (
     hive_gen_rate,
 )
 from stack_screen import PauseScreen, Screen, Stack, UpgradeScreen
-from swarm_behavior import SwarmBehaviorSystem, SwarmBehaviorType
+from swarm_behavior import GrowTarget, SwarmBehaviorSystem, SwarmBehaviorType
 from swarm_management import SwarmManagementSystem
 from upgrade_tree import get_upgrade_tree
 from world import Entity, World
@@ -190,6 +190,67 @@ class HiveTest(unittest.TestCase):
             food_entity,
             [entity for (entity,) in self.world.query(Entity, Food)],
         )
+
+    def _grow_swarm(self, x, y):
+        swarm = self.world.create_entity()
+        self.world.add(swarm, Position(x, y))
+        self.world.add(swarm, Velocity())
+        self.world.add(swarm, Team(Team.PLAYER))
+        self.world.add(swarm, Health(bugs=10))
+        self.world.add(swarm, SwarmBehaviorType.GROW)
+        return swarm
+
+    def _second_hive(self, x, y):
+        entity = self.world.create_entity()
+        hive = Hive()
+        self.world.add(entity, Position(x, y))
+        self.world.add(entity, Team(Team.PLAYER))
+        self.world.add(entity, hive)
+        self.world.add(entity, HiveHealth())
+        return entity, hive
+
+    def test_grow_swarm_leaves_drained_hive_for_stocked_one(self):
+        far, far_hive = self._second_hive(900, 0)
+        far_hive.bug_stock["biter"] = 20
+        self.hive.bug_stock["biter"] = 1
+        swarm = self._grow_swarm(100, 0)
+        behavior = SwarmBehaviorSystem()
+        movement = MovementSystem((-1000, -1000, 2000, 2000))
+
+        for _ in range(100):
+            self.hive.bug_stock["biter"] += 1
+            behavior.run(self.world, 0.1)
+            movement.run(self.world, 0.1)
+
+        self.assertEqual(far_hive.bug_stock["biter"], 0)
+        self.assertGreaterEqual(self.world.get(swarm, Health).counts["biter"], 20)
+
+    def test_grow_swarm_keeps_target_mid_trip(self):
+        far, far_hive = self._second_hive(900, 0)
+        far_hive.bug_stock["biter"] = 20
+        swarm = self._grow_swarm(500, 0)
+        behavior = SwarmBehaviorSystem()
+
+        behavior.run(self.world, 0.1)
+        self.assertGreater(self.world.get(swarm, Velocity).x, 0)
+
+        self.hive.bug_stock["biter"] = 40
+        behavior.run(self.world, 0.1)
+        self.assertGreater(self.world.get(swarm, Velocity).x, 0)
+
+    def test_two_grow_swarms_pick_different_hives(self):
+        far, far_hive = self._second_hive(900, 0)
+        far_hive.bug_stock["biter"] = 20
+        self.hive.bug_stock["biter"] = 5
+        a = self._grow_swarm(500, 0)
+        b = self._grow_swarm(500, 0)
+        behavior = SwarmBehaviorSystem()
+
+        behavior.run(self.world, 0.1)
+
+        targets = {self.world.get(a, GrowTarget).hive,
+                   self.world.get(b, GrowTarget).hive}
+        self.assertEqual(targets, {far, self.hive_entity})
 
     def test_hive_menu_spawns_only_selected_stock_as_an_idle_swarm(self):
         self.hive.bug_stock = {"biter": 2, "burner": 2, "chiller": 0, "spitter": 0}

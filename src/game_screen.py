@@ -281,16 +281,17 @@ class GameScreen(Screen):
             player_victory = team.name == Team.AI
             team.name = Team.PLAYER if player_victory else Team.AI
 
-            self.world.add(entity, Hive(radius=hive.radius, kinds=hive.kinds))
-            self.world.add(entity,
-                           HiveHealth((500 + 150 * (self.round - 1)) * hive.size))
-
             # advance rounds when a hive is captured
             if player_victory:
+                self.world.add(entity, Hive(radius=hive.radius, kinds=hive.kinds))
+                self.world.add(entity,
+                           HiveHealth((500 + 150 * (self.round - 1))
+                                      * math.sqrt(hive.size)))
                 wallet.bank(HIVE_CAPTURE_FOOD_REWARD * hive.size)
                 self._start_next_round(hive.size)
+            # enemies destroy hives (capturing makes small losses snowball)
             else:
-                self.world.remove(entity, CameraFollow)
+                self.world.delete_entity(entity)
 
     def _random_enemy_hive_position(self):
         left = self.arena.x + Hive.RADIUS + 16
