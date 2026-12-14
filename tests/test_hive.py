@@ -18,7 +18,13 @@ from hive import (
     hive_gen_rate,
 )
 from stack_screen import PauseScreen, Screen, Stack, UpgradeScreen
-from swarm_behavior import GrowTarget, SwarmBehaviorSystem, SwarmBehaviorType
+from swarm_behavior import (
+    GrowTarget,
+    HoldPoint,
+    PostHoldBehavior,
+    SwarmBehaviorSystem,
+    SwarmBehaviorType,
+)
 from swarm_management import SwarmManagementSystem
 from upgrade_tree import get_upgrade_tree
 from world import Entity, World
@@ -563,6 +569,45 @@ class HiveTest(unittest.TestCase):
             manager.run(self.world, 1 / 60)
         self.assertEqual(manager.ordered_behavior, SwarmBehaviorType.HOLD)
         self.assertEqual(self.world.get(swarms[0], SwarmBehaviorType),
+                         SwarmBehaviorType.CHASE)
+
+    def test_split_after_selecting_walking_piece_keeps_real_order(self):
+        selected = self.world.create_entity()
+        self.world.add(selected, Position(0, 0))
+        self.world.add(selected, Team(Team.PLAYER))
+        self.world.add(selected, Health())
+        self.world.add(selected, SwarmBehaviorType.CHASE)
+        walking = self.world.create_entity()
+        self.world.add(walking, Position(0, 0))
+        self.world.add(walking, Team(Team.PLAYER))
+        self.world.add(walking, Health(bugs=10, mix={"biter": 10}))
+        self.world.add(walking, SwarmBehaviorType.HOLD)
+        self.world.add(walking, PostHoldBehavior(SwarmBehaviorType.CHASE))
+        self.world.add(walking, HoldPoint(300, 0))
+        manager = SwarmManagementSystem()
+
+        def run(pressed=None):
+            with (
+                patch.object(rl, "is_key_pressed", side_effect=lambda k: k == pressed),
+                patch.object(rl, "is_key_down", return_value=False),
+            ):
+                manager.run(self.world, 1 / 60)
+
+        run()
+        run(rl.KeyboardKey.KEY_TAB)
+        self.assertEqual(manager.selected_swarm, walking)
+        self.assertEqual(manager.ordered_behavior, SwarmBehaviorType.CHASE)
+
+        run(rl.KeyboardKey.KEY_Q)
+        pieces = [
+            e for e, team, _ in self.world.query(Entity, Team, Health)
+            if team.name == Team.PLAYER and e != selected
+        ]
+        self.assertEqual(len(pieces), 2)
+        self.assertEqual(self.world.get(manager.selected_swarm, SwarmBehaviorType),
+                         SwarmBehaviorType.CHASE)
+        other = next(e for e in pieces if e != manager.selected_swarm)
+        self.assertEqual(self.world.get(other, PostHoldBehavior).behavior,
                          SwarmBehaviorType.CHASE)
 
     def test_movement_keys_switch_to_keyboard_until_new_order_or_deselect(self):

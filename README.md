@@ -9,8 +9,8 @@ Buggy Game is a desktop game with player and AI swarms.
 - **Tab**: Switch control to your next swarm. Hold **Left Shift** to go to the previous swarm instead.
 - **Q**: Split your swarm into smaller swarms based on type. If your swarm only has one type, it splits in half instead.
 - **F**: Swap between formations, which influence your swarm's performance in combat.
-- **Number Keys 1-4**: Change your selected swarm's behavior as indicated on the top-left of the screen. This is the behavior the swarm performs when unselected. It is also the behavior that is passed on to the smaller swarms after you split.
-- **Left-click**: Select a swarm directly by clicking it, or click on a hive you control to open its menu.
+- **Number Keys 1-5**: Change your selected swarm's behavior as indicated on the top-left of the screen. This is the behavior the swarm performs when unselected. It is also the behavior that is passed on to the smaller swarms after you split.
+- **Left-click**: Click on a hive you control to open its menu.
 - **T**: Toggle your stats display panel.
 - **R**: Resets the game after a game over.
 

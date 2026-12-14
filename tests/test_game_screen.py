@@ -243,24 +243,29 @@ class GameScreenTest(unittest.TestCase):
         self.assertEqual(swarm_health.state, NORMAL)
         self.assertEqual(swarm_health.bugs, 10)  # swarms never regrow
 
-    def test_destroyed_player_hive_is_taken_by_enemy(self):
+    def test_destroyed_player_hive_is_deleted(self):
         self.game._spawn_hive(400, 300, Team.PLAYER)  # survivor, so no game over
         lost = next(
             entity for entity, team, _ in self.game.world.query(Entity, Team, Hive)
             if team.name == Team.PLAYER
         )
-        lost_hive = self.game.world.get(lost, Hive)
         self.game.world.add(lost, CameraFollow())
         self.game.world.get(lost, HiveHealth).current = 0
+        enemy_hives = sum(
+            1 for team, _ in self.game.world.query(Team, Hive)
+            if team.name == Team.AI
+        )
         stored = wallet.stored_food
 
         self.game._capture_destroyed_hives()
 
-        self.assertEqual(self.game.world.get(lost, Team).name, Team.AI)
-        self.assertEqual(self.game.world.get(lost, Hive).kind, lost_hive.kind)
-        health = self.game.world.get(lost, HiveHealth)
-        self.assertEqual(health.current, health.max_hp)
-        self.assertIsNone(self.game.world.get(lost, CameraFollow))
+        hives = [e for e, _ in self.game.world.query(Entity, Hive)]
+        self.assertNotIn(lost, hives)
+        self.assertEqual(
+            sum(1 for team, _ in self.game.world.query(Team, Hive)
+                if team.name == Team.AI),
+            enemy_hives,
+        )
         self.assertEqual(self.game.round, 1)
         self.assertEqual(wallet.stored_food, stored)
 

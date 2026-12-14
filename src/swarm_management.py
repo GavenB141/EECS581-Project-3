@@ -159,6 +159,13 @@ class SwarmManagementSystem(System):
         if isinstance(carrying, CarryingFood):
             world.delete_entity(carrying.food_entity)
 
+        post_hold = world.get(swarm, PostHoldBehavior)
+        if isinstance(post_hold, PostHoldBehavior):
+            parent_behavior = post_hold.behavior
+        else:
+            parent_behavior = (world.get(swarm, SwarmBehaviorType)
+                               or self.ordered_behavior)
+
         total = h.bugs
         ring = 100 + swarm_radius(total)
 
@@ -197,8 +204,7 @@ class SwarmManagementSystem(System):
                 mask = picks[i]
                 world.add(sub_swarm, SwarmParticles.from_dots(parts.pos[mask], parts.kind[mask]))
             if i == 0:
-                world.add(sub_swarm, world.get(swarm, SwarmBehaviorType)
-                          or self.ordered_behavior)
+                world.add(sub_swarm, parent_behavior)
                 self._select_swarm(world, sub_swarm)
             else:
                 world.add(sub_swarm, SwarmBehaviorType.HOLD)
@@ -220,8 +226,12 @@ class SwarmManagementSystem(System):
         if not isinstance(current, SwarmBehaviorType):
             current = SwarmBehaviorType.IDLE
             world.add(self.selected_swarm, current)
+        # Swarms walking to a split point keep the order they will switch to
+        post_hold = world.get(self.selected_swarm, PostHoldBehavior)
+        if isinstance(post_hold, PostHoldBehavior):
+            self.ordered_behavior = post_hold.behavior
         # Keyboard swarms keep the old order to return to
-        if current != SwarmBehaviorType.KEYBOARD_CONTROL:
+        elif current != SwarmBehaviorType.KEYBOARD_CONTROL:
             self.ordered_behavior = current
         world.add(self.selected_swarm, CameraFollow())
 
